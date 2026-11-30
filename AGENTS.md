@@ -17,9 +17,10 @@ Jotling is a lightweight, always-on-top Markdown floating notes app for macOS an
 - `src/platform/` — OS integrations (`macos.rs` for AppKit/menu bar, `windows.rs` for Win32 tray/registry, `mod.rs` for global hotkeys and shared dialogs).
 - `src/ui/` — GPUI views (`window.rs`, `browse.rs`, `command_palette.rs`, `settings.rs`, `format_bar.rs`, `slash_emoji.rs`, `theme.rs`).
 - `src/i18n.rs` — English / Simplified Chinese translations.
+- `src/updater.rs` — Silent update checking via GitHub's `releases.atom` feed using GPUI's `HttpClient`, semantic version comparison, and 24h throttling.
 - `assets/` — App icon, SVG logo, and macOS `Info.plist` (includes `CFBundleURLTypes` for `jotling://`).
 - `scripts/package.sh` — Packages `Jotling.app` and a `.dmg` on macOS (ad-hoc signed).
-- `tests/` — Headless GPUI integration tests (`smoke.rs` for editor/UI, `protocol.rs` for CLI/URL/store/window protocol handling).
+- `tests/` — Headless GPUI integration tests (`smoke.rs` for editor/UI, `protocol.rs` for CLI/URL/store/window protocol handling, `updater.rs` for update checks).
 - `docs/` — `protocol.md` / `protocol.zh-CN.md` (user & integrator guides) and `agent-protocol.md` (architecture spec).
 - `.github/workflows/` — `ci.yml` (format, Clippy, tests on macOS + Windows) and `release.yml` (tag-driven packaging and GitHub Release publishing).
 

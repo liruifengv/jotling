@@ -2,7 +2,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
+use gpui_kit::component::{Disableable as _, Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, Div, Entity, InteractiveElement as _, ParentElement as _, ScrollHandle, Stateful,
@@ -35,6 +35,9 @@ pub enum SettingsChange {
     OpenTrash,
     EmptyTrash,
     SetupProtocol,
+    AutoCheckUpdates(bool),
+    CheckUpdates,
+    DownloadUpdate,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -45,6 +48,8 @@ pub fn render_settings(
     search_input: &Entity<InputState>,
     folder_display: &str,
     trash_count: usize,
+    available_update: Option<&str>,
+    checking_updates: bool,
     scroll: &ScrollHandle,
     lang: Language,
     p: &Palette,
@@ -468,6 +473,82 @@ pub fn render_settings(
                             move |_, w, cx| on_change(SettingsChange::SetupProtocol, w, cx)
                         }),
                 ),
+        );
+
+    let update_desc = match available_update {
+        Some(v) => trf!(
+            lang,
+            format!("Version {v} is available"),
+            format!("发现新版本 v{v}")
+        ),
+        None => tr(lang, "Check GitHub Releases for new versions").to_string(),
+    };
+    let update_button = if checking_updates {
+        Button::new("settings-check-updates")
+            .outline()
+            .compact()
+            .small()
+            .disabled(true)
+            .label(tr(lang, "Checking…"))
+    } else if available_update.is_some() {
+        Button::new("settings-check-updates")
+            .primary()
+            .compact()
+            .small()
+            .label(tr(lang, "Download"))
+            .on_click({
+                let on_change = on_change.clone();
+                move |_, w, cx| on_change(SettingsChange::DownloadUpdate, w, cx)
+            })
+    } else {
+        Button::new("settings-check-updates")
+            .outline()
+            .compact()
+            .small()
+            .label(tr(lang, "Check Now"))
+            .on_click({
+                let on_change = on_change.clone();
+                move |_, w, cx| on_change(SettingsChange::CheckUpdates, w, cx)
+            })
+    };
+
+    body = body
+        .child(section_label(tr(lang, "Software Update"), p))
+        .child(
+            v_flex()
+                .w_full()
+                .rounded(px(8.))
+                .bg(p.surface)
+                .border_1()
+                .border_color(p.border)
+                .p_3()
+                .gap_2()
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(label_block(
+                            &format!("Jotling v{}", env!("CARGO_PKG_VERSION")),
+                            &update_desc,
+                            p,
+                        ))
+                        .child(update_button),
+                )
+                .child(toggle_row(
+                    "setting-auto-check-updates",
+                    tr(lang, "Automatically check for updates"),
+                    tr(lang, "Check once a day in the background"),
+                    settings.auto_check_updates,
+                    p,
+                    {
+                        let on_change = on_change.clone();
+                        move |checked, w, cx| {
+                            on_change(SettingsChange::AutoCheckUpdates(checked), w, cx)
+                        }
+                    },
+                )),
         );
 
     body = body

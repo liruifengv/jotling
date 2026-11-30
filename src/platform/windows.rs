@@ -28,7 +28,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE, WM_RBUTTONUP, WNDCLASSW,
 };
 
-use super::MenuCommand;
+use super::{MenuCommand, update_menu_label};
 use crate::i18n::{Language, tr};
 
 const WM_TRAYICON: u32 = WM_APP + 1;
@@ -43,6 +43,7 @@ struct TrayShared {
     visible: bool,
     always_on_top: bool,
     format_bar: bool,
+    update_version: Option<String>,
     tx: Sender<MenuCommand>,
 }
 
@@ -65,6 +66,7 @@ impl TrayController {
             visible: true,
             always_on_top: true,
             format_bar: false,
+            update_version: None,
             tx: cmd_tx,
         }));
         let (ready_tx, ready_rx) = channel();
@@ -84,6 +86,10 @@ impl TrayController {
     pub fn set_language(&self, lang: Language) {
         self.shared.lock().unwrap().lang = lang;
         post_tray(*self.hwnd, WM_UPDATE_TIP);
+    }
+
+    pub fn set_available_update(&self, _lang: Language, version: Option<String>) {
+        self.shared.lock().unwrap().update_version = version;
     }
 
     pub fn set_visible(&self, visible: bool) {
@@ -347,16 +353,26 @@ fn remove_tray(hwnd: HWND) {
 fn show_tray_menu(hwnd: HWND) {
     unsafe {
         let ctx = &*(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const TrayContext);
-        let (lang, always_on_top, format_bar) = {
+        let (lang, always_on_top, format_bar, update_version) = {
             let s = ctx.shared.lock().unwrap();
-            (s.lang, s.always_on_top, s.format_bar)
+            (
+                s.lang,
+                s.always_on_top,
+                s.format_bar,
+                s.update_version.clone(),
+            )
         };
         let menu = CreatePopupMenu();
         if menu.is_null() {
             return;
         }
         let add = |cmd: MenuCommand, checked: bool| {
-            let label = wide(cmd.label(lang));
+            let text = if cmd == MenuCommand::CheckUpdates {
+                update_menu_label(lang, update_version.as_deref())
+            } else {
+                cmd.label(lang).to_string()
+            };
+            let label = wide(&text);
             let flags = MF_STRING | if checked { MF_CHECKED } else { MF_UNCHECKED };
             AppendMenuW(menu, flags, cmd as usize, label.as_ptr());
         };
@@ -370,6 +386,7 @@ fn show_tray_menu(hwnd: HWND) {
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
         add(MenuCommand::OpenSettings, false);
         add(MenuCommand::OpenFolder, false);
+        add(MenuCommand::CheckUpdates, false);
         AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
         add(MenuCommand::Quit, false);
 

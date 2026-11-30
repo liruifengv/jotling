@@ -71,6 +71,7 @@ Notes are saved automatically as plain `.md` files in `~/Library/Application Sup
 - **Themes & bilingual UI**: Follows macOS appearance automatically, or force Light / Dark mode in Settings (`⌘,`). Interface language follows macOS or can be set to English / 简体中文, with bilingual search in `/` and `⌘K`.
 - **Per-view scroll memory**: Every note, the notes list, Recently Deleted, and Settings remember their scroll positions.
 - **Local-first storage**: Plain Markdown files with a small JSON metadata file — no accounts, no cloud lock-in.
+- **Update notifications**: Quietly checks GitHub Releases at most once a day (configurable in Settings) and surfaces new versions in Settings and the menu bar / tray, plus a manual **Check for Updates…** option. Never pops up or steals focus.
 
 ## URL Scheme, CLI & Agent Integration
 

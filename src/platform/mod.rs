@@ -11,7 +11,7 @@ use gpui_kit::{
     App, Modifiers as GpuiModifiers, PathPromptOptions, PromptButton, PromptLevel, Window,
 };
 
-use crate::i18n::{Language, tr};
+use crate::i18n::{Language, tr, trf};
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -40,6 +40,7 @@ pub enum MenuCommand {
     OpenSettings = 6,
     OpenFolder = 7,
     Quit = 8,
+    CheckUpdates = 9,
 }
 
 impl MenuCommand {
@@ -53,6 +54,7 @@ impl MenuCommand {
             6 => Some(Self::OpenSettings),
             7 => Some(Self::OpenFolder),
             8 => Some(Self::Quit),
+            9 => Some(Self::CheckUpdates),
             _ => None,
         }
     }
@@ -73,7 +75,19 @@ impl MenuCommand {
                 }
             }
             Self::Quit => tr(lang, "Quit Jotling"),
+            Self::CheckUpdates => tr(lang, "Check for Updates…"),
         }
+    }
+}
+
+pub fn update_menu_label(lang: Language, available: Option<&str>) -> String {
+    match available {
+        Some(version) => trf!(
+            lang,
+            format!("Download Jotling v{version}…"),
+            format!("下载 Jotling v{version}…")
+        ),
+        None => tr(lang, "Check for Updates…").to_string(),
     }
 }
 

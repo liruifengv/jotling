@@ -363,6 +363,20 @@ fn zh(key: &'static str) -> &'static str {
 
         "Jotling — Floating Markdown notes" => "Jotling — 悬浮 Markdown 笔记",
         "Protocol & CLI" => "协议与命令行",
+        "Software Update" => "软件更新",
+        "Check GitHub Releases for new versions" => "从 GitHub Releases 获取新版本",
+        "Check once a day in the background" => "每天后台静默检查一次",
+        "Check for Updates…" => "检查更新…",
+        "Automatically check for updates" => "自动检查更新",
+        "Check Now" => "立即检查",
+        "Checking…" => "正在检查…",
+        "Update Available" => "发现新版本",
+        "Download" => "前往下载",
+        "Later" => "稍后",
+        "You're up to date!" => "当前已是最新版本",
+        "Update Check Failed" => "检查更新失败",
+        "Could not check for updates. Please try again later." => "无法检查更新，请稍后重试。",
+        "OK" => "好",
         "Let scripts and AI agents capture notes silently" => {
             "让脚本和 AI Agent 在后台静默记录笔记"
         }

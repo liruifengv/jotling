@@ -13,9 +13,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, ClipboardItem, Context, Div, Entity,
     EntityInputHandler as _, ExternalPaths, FocusHandle, Focusable as _, InteractiveElement as _,
-    IntoElement, KeystrokeEvent, MouseButton, ObjectFit, ParentElement as _, Render, ScrollHandle,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    Subscription, Task, Window, WindowAppearance, div, img, point, px,
+    IntoElement, KeystrokeEvent, MouseButton, ObjectFit, ParentElement as _, PromptButton,
+    PromptLevel, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, Subscription, Task, Window, WindowAppearance, div, img, point,
+    px,
 };
 use markdown::ParseOptions;
 use markdown::mdast::Node;
@@ -44,6 +45,7 @@ use crate::ui::format_bar::render_format_bar;
 use crate::ui::settings::{SettingsChange, render_settings};
 use crate::ui::slash_emoji::{InlinePopup, SlashId, Trigger, detect_trigger, render_inline_popup};
 use crate::ui::theme::{Palette, footer_hint, icon, kbd, shortcut_hint, toolbar_button};
+use crate::updater::{self, ReleaseInfo};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NoteRef {
@@ -119,6 +121,8 @@ pub struct NotesWindow {
     url_queue: Option<Arc<Mutex<Vec<String>>>>,
     scroll_restore_seq: u64,
     pending_scroll_restore: Option<(u64, String, f32)>,
+    available_update: Option<ReleaseInfo>,
+    checking_updates: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -227,6 +231,23 @@ impl NotesWindow {
                 bar.sync_state(settings.always_on_top, settings.format_bar_visible);
             }
             let window_handle = window.window_handle();
+            if settings.auto_check_updates
+                && updater::should_check_now(
+                    settings.last_update_check_at,
+                    chrono::Utc::now().timestamp(),
+                )
+            {
+                let startup_handle = window.window_handle();
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(Duration::from_secs(5)).await;
+                    let _ = startup_handle.update(cx, |_, window, cx| {
+                        let _ = this.update(cx, |this, cx| {
+                            this.check_for_updates(false, window, cx);
+                        });
+                    });
+                })
+                .detach();
+            }
             cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor()
@@ -289,6 +310,8 @@ impl NotesWindow {
             url_queue: None,
             scroll_restore_seq: 0,
             pending_scroll_restore: None,
+            available_update: None,
+            checking_updates: false,
             _subscriptions: subscriptions,
         };
         view.restore_note_scroll(&initial_id, initial_scroll_y, window, cx);
@@ -315,6 +338,144 @@ impl NotesWindow {
                 cx,
             );
         }
+    }
+
+    pub fn available_update(&self) -> Option<&ReleaseInfo> {
+        self.available_update.as_ref()
+    }
+
+    pub fn is_checking_updates(&self) -> bool {
+        self.checking_updates
+    }
+
+    pub fn check_for_updates(&mut self, manual: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.checking_updates {
+            return;
+        }
+        if !manual {
+            let s = &self.store.meta.settings;
+            if !s.auto_check_updates
+                || !updater::should_check_now(
+                    s.last_update_check_at,
+                    chrono::Utc::now().timestamp(),
+                )
+            {
+                return;
+            }
+        }
+        self.checking_updates = true;
+        cx.notify();
+
+        let http = cx.http_client();
+        let window_handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let result = updater::fetch_latest_stable_release(http).await;
+            let _ = window_handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.checking_updates = false;
+                    this.store.meta.settings.last_update_check_at = chrono::Utc::now().timestamp();
+                    let _ = this.store.flush();
+
+                    match result {
+                        Ok(info)
+                            if updater::is_newer_stable(
+                                &info.version,
+                                env!("CARGO_PKG_VERSION"),
+                            ) =>
+                        {
+                            this.available_update = Some(info.clone());
+                            this.sync_menu_state();
+                            if manual {
+                                this.show_update_available_prompt(info, window, cx);
+                            }
+                        }
+                        Ok(_) => {
+                            this.available_update = None;
+                            this.sync_menu_state();
+                            if manual {
+                                let lang = this.lang;
+                                let message = trf!(
+                                    lang,
+                                    format!(
+                                        "Jotling v{} is the latest version.",
+                                        env!("CARGO_PKG_VERSION")
+                                    ),
+                                    format!(
+                                        "Jotling v{} 已是最新版本。",
+                                        env!("CARGO_PKG_VERSION")
+                                    )
+                                );
+                                let answers = [PromptButton::ok(tr(lang, "OK").to_string())];
+                                drop(window.prompt(
+                                    PromptLevel::Info,
+                                    tr(lang, "You're up to date!"),
+                                    Some(&message),
+                                    &answers,
+                                    cx,
+                                ));
+                            }
+                        }
+                        Err(err) => {
+                            if manual {
+                                let lang = this.lang;
+                                eprintln!("Update check failed: {err:#}");
+                                let answers = [PromptButton::ok(tr(lang, "OK").to_string())];
+                                drop(window.prompt(
+                                    PromptLevel::Warning,
+                                    tr(lang, "Update Check Failed"),
+                                    Some(tr(
+                                        lang,
+                                        "Could not check for updates. Please try again later.",
+                                    )),
+                                    &answers,
+                                    cx,
+                                ));
+                            }
+                        }
+                    }
+                    cx.notify();
+                });
+            });
+        })
+        .detach();
+    }
+
+    fn show_update_available_prompt(
+        &mut self,
+        info: ReleaseInfo,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let lang = self.lang;
+        let message = trf!(
+            lang,
+            format!(
+                "Jotling v{} is available (you have v{}).",
+                info.version,
+                env!("CARGO_PKG_VERSION")
+            ),
+            format!(
+                "发现新版本 Jotling v{}（当前版本 v{}）。",
+                info.version,
+                env!("CARGO_PKG_VERSION")
+            )
+        );
+        let answers = [
+            PromptButton::ok(tr(lang, "Download").to_string()),
+            PromptButton::cancel(tr(lang, "Later").to_string()),
+        ];
+        let rx = window.prompt(
+            PromptLevel::Info,
+            tr(lang, "Update Available"),
+            Some(&message),
+            &answers,
+            cx,
+        );
+        self.spawn_prompt(window, cx, rx, move |_, answer, _, _| {
+            if answer == 0 {
+                let _ = open::that(&info.url);
+            }
+        });
     }
 
     pub fn focus_editor(&self, window: &mut Window, cx: &mut App) {
@@ -368,6 +529,14 @@ impl NotesWindow {
                     self.open_settings(window, cx);
                 }
                 MenuCommand::OpenFolder => open_in_default_app(self.store.root()),
+                MenuCommand::CheckUpdates => {
+                    self.show_window(window, cx);
+                    if let Some(info) = self.available_update.clone() {
+                        self.show_update_available_prompt(info, window, cx);
+                    } else {
+                        self.check_for_updates(true, window, cx);
+                    }
+                }
                 MenuCommand::Quit => self.quit(cx),
             }
         }
@@ -1088,7 +1257,10 @@ impl NotesWindow {
             let s = &self.store.meta.settings;
             bar.set_visible(s.show_menu_bar);
             bar.sync_state(s.always_on_top, s.format_bar_visible);
-            bar.set_language(self.lang);
+            bar.set_available_update(
+                self.lang,
+                self.available_update.as_ref().map(|u| u.version.clone()),
+            );
         }
     }
 
@@ -2153,6 +2325,22 @@ impl NotesWindow {
                 self.run_app_command(AppCommand::EmptyTrash, window, cx);
                 return;
             }
+            SettingsChange::AutoCheckUpdates(v) => {
+                self.store.meta.settings.auto_check_updates = v;
+                if v {
+                    self.check_for_updates(false, window, cx);
+                }
+            }
+            SettingsChange::CheckUpdates => {
+                self.check_for_updates(true, window, cx);
+                return;
+            }
+            SettingsChange::DownloadUpdate => {
+                if let Some(info) = &self.available_update {
+                    let _ = open::that(&info.url);
+                }
+                return;
+            }
             SettingsChange::SetupProtocol => {
                 if cfg!(target_os = "macos") {
                     match cli::install_cli_symlink() {
@@ -2735,6 +2923,8 @@ impl Render for NotesWindow {
                     &self.hotkey_search_input,
                     &folder,
                     trash_count,
+                    self.available_update.as_ref().map(|u| u.version.as_str()),
+                    self.checking_updates,
                     &self.settings_scroll,
                     self.lang,
                     &p,

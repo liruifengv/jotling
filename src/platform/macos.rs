@@ -12,7 +12,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSSize, NSString};
 use raw_window_handle::RawWindowHandle;
 
-use super::MenuCommand;
+use super::{MenuCommand, update_menu_label};
 use crate::i18n::{Language, tr};
 
 define_class!(
@@ -54,6 +54,7 @@ pub struct MenuBarController {
     always_item: Retained<NSMenuItem>,
     format_item: Retained<NSMenuItem>,
     items: Vec<(MenuCommand, Retained<NSMenuItem>)>,
+    update_version: std::cell::RefCell<Option<String>>,
     receiver: Receiver<MenuCommand>,
 }
 
@@ -129,6 +130,7 @@ impl MenuBarController {
             NSEventModifierFlags::Command,
         );
         add_item(MenuCommand::OpenFolder, "", NSEventModifierFlags::empty());
+        add_item(MenuCommand::CheckUpdates, "", NSEventModifierFlags::empty());
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         add_item(MenuCommand::Quit, "q", NSEventModifierFlags::Command);
 
@@ -140,6 +142,7 @@ impl MenuBarController {
             always_item,
             format_item,
             items,
+            update_version: std::cell::RefCell::new(None),
             receiver: rx,
         };
         controller.set_language(lang);
@@ -156,8 +159,18 @@ impl MenuBarController {
             ))));
         }
         for (cmd, item) in &self.items {
-            item.setTitle(&NSString::from_str(cmd.label(lang)));
+            let title = if *cmd == MenuCommand::CheckUpdates {
+                update_menu_label(lang, self.update_version.borrow().as_deref())
+            } else {
+                cmd.label(lang).to_string()
+            };
+            item.setTitle(&NSString::from_str(&title));
         }
+    }
+
+    pub fn set_available_update(&self, lang: Language, version: Option<String>) {
+        *self.update_version.borrow_mut() = version;
+        self.set_language(lang);
     }
 
     pub fn set_visible(&self, visible: bool) {

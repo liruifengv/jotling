@@ -26,6 +26,10 @@ pub enum AppearancePref {
     Dark,
 }
 
+fn default_auto_check_updates() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -41,6 +45,10 @@ pub struct Settings {
     pub toggle_hotkey: String,
     pub create_hotkey: String,
     pub search_hotkey: String,
+    #[serde(default = "default_auto_check_updates")]
+    pub auto_check_updates: bool,
+    #[serde(default)]
+    pub last_update_check_at: i64,
 }
 
 impl Default for Settings {
@@ -57,6 +65,8 @@ impl Default for Settings {
             toggle_hotkey: "alt+space".into(),
             create_hotkey: "alt+shift+n".into(),
             search_hotkey: "alt+p".into(),
+            auto_check_updates: true,
+            last_update_check_at: 0,
         }
     }
 }

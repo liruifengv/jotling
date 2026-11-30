@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Update check & notifications**: Automatically checks GitHub Releases in the background (at most once every 24 hours, configurable in Settings) without stealing focus, plus a manual **Check for Updates…** action in Settings and the menu bar / system tray. Stable releases only; opens the release page in your browser to download.
+
 ## [0.2.1] - 2026-11-30
 
 ### Fixed
