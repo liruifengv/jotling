@@ -4,9 +4,48 @@
   <img src="assets/logo-1024.png" width="128" alt="note-rs icon">
 </p>
 
+<p align="center">
+  <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
+</p>
+
 A lightweight, always-on-top Markdown notes app for macOS, built with Rust and [GPUI](https://www.gpui.rs).
 
 Capture thoughts, meeting notes, and todos in a compact floating window that stays above your workspace and is always one global hotkey away. Notes are saved locally as plain `.md` files, so they work seamlessly with Obsidian, VS Code, or any text editor.
+
+## Download
+
+Grab the latest installer from [GitHub Releases](https://github.com/liruifengv/note-rs/releases/latest):
+
+| File | macOS Architecture |
+| --- | --- |
+| `note-rs-<version>-arm64.dmg` | Apple Silicon (M1 / M2 / M3 / M4 and newer) |
+| `note-rs-<version>-x86_64.dmg` | Intel Macs |
+| `note-rs-<version>-universal.dmg` | Universal (both Apple Silicon and Intel) |
+
+### Install
+
+1. Open the downloaded `.dmg` and drag **note-rs.app** into **Applications**.
+2. Launch **note-rs** from Launchpad or Spotlight.
+
+> **First-launch Gatekeeper prompt**: Releases are ad-hoc signed and not yet notarized with an Apple Developer certificate. If macOS says the app cannot be checked for malicious software, **right-click (or Control-click) `note-rs.app` in Finder → Open → Open**, or go to **System Settings → Privacy & Security → Open Anyway**. You can also remove the quarantine flag via Terminal:
+>
+> ```sh
+> xattr -dr com.apple.quarantine /Applications/note-rs.app
+> ```
+
+## Quick Start
+
+1. **Summon the window**: Press `⌥Space` (Option + Space) from any app to show or hide the floating notes window. You can also click the `note.text` icon in the macOS menu bar (there is no Dock icon).
+2. **Write Markdown**: Start typing right away — `#` for headings, `**bold**`, `*italic*`, `- [ ]` for tasks, `>` for quotes, and fenced code blocks are formatted live as you type.
+3. **Insert blocks & emojis**: Type `/` for headings, lists, tables, images, or dividers, and `:name` (e.g. `:fire`) to insert emojis.
+4. **Find & organize notes**:
+   - `⌘N` — Create a new note (`⌥⇧N` works globally)
+   - `⌘P` — Search notes (`⌥P` works globally)
+   - `⌘K` — Open the command palette
+   - `⇧⌘P` — Pin the current note, then jump to it anytime with `⌘1`–`⌘9`
+5. **Make it yours**: Press `⌘,` to open Settings and adjust the theme (System / Light / Dark), language (English / 简体中文), global hotkeys, or notes folder.
+
+Notes are saved automatically as plain `.md` files in `~/Library/Application Support/note-rs/notes/`, and each note remembers its scroll position across launches.
 
 ## Features
 
@@ -20,37 +59,8 @@ Capture thoughts, meeting notes, and todos in a compact floating window that sta
 - **Formatting toolbar & zoom**: Optional bottom format bar with live active-state highlighting, plus `⌘+` / `⌘-` / `⌘0` text zoom.
 - **Recently Deleted**: Deleted notes move to a read-only trash view first, where they can be restored or permanently removed.
 - **Themes & bilingual UI**: Follows macOS appearance automatically, or force Light / Dark mode in Settings (`⌘,`). Interface language follows macOS or can be set to English / 简体中文, with bilingual search in `/` and `⌘K`.
+- **Per-view scroll memory**: Every note, the notes list, Recently Deleted, and Settings remember their scroll positions.
 - **Local-first storage**: Plain Markdown files with a small JSON metadata file — no accounts, no cloud lock-in.
-
-## Getting Started
-
-### Requirements
-
-- macOS (Apple Silicon or Intel)
-- Rust **1.98+** (the repository includes a `rust-toolchain.toml` targeting `stable`)
-
-### Run
-
-```sh
-cargo run
-```
-
-### Build an optimized binary
-
-```sh
-cargo build --release
-./target/release/note-rs
-```
-
-### Build a macOS `.app` bundle and `.dmg`
-
-```sh
-cargo build --release
-./scripts/package.sh
-# Output: dist/note-rs.app and dist/note-rs-<version>-<arch>.dmg
-```
-
-The app runs as a menu bar utility (no Dock icon). Press `⌥Space` to show or hide the window, or use the `note.text` icon in the macOS menu bar.
 
 ## Keyboard Shortcuts
 
@@ -110,6 +120,27 @@ note-rs/
 ```
 
 Any `.md` file placed directly inside `notes/` is automatically discovered on launch.
+
+## Build from Source
+
+### Requirements
+
+- macOS (Apple Silicon or Intel)
+- Rust **1.98+** (the repository includes a `rust-toolchain.toml` targeting `stable`)
+
+### Run
+
+```sh
+cargo run
+```
+
+### Build a macOS `.app` bundle and `.dmg`
+
+```sh
+cargo build --release
+./scripts/package.sh
+# Output: dist/note-rs.app and dist/note-rs-<version>-<arch>.dmg
+```
 
 ## Development
 
