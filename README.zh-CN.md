@@ -72,6 +72,24 @@
 - **滚动位置记忆**：每篇笔记、笔记列表、最近删除和设置页都会记住各自的滚动位置。
 - **本地优先存储**：纯 Markdown 文件加一个小型 JSON 元数据文件，无需注册账号，不被云端绑定。
 
+## 协议、CLI 与 Agent 集成
+
+Jotling 内置对 Agent 友好的本地协议（`v1`），支持脚本、启动器和 AI Agent 在后台静默记录、搜索和读取笔记，不抢占焦点：
+
+```sh
+# 通过 URL Scheme 唤起（macOS）
+open "jotling://create?title=灵感&text=对%20Agent%20友好的笔记"
+
+# 通过 CLI 管道保存长文本（返回新笔记 ID）
+git diff HEAD~1 | jotling create --title "代码审查" --stdin --source kimi-code
+
+# 追加到今日笔记，或以 JSON 格式搜索笔记
+jotling append today --text "- [ ] 审阅发版说明"
+jotling search "发版" --json
+```
+
+完整的安装配置、指令参考、错误码以及可直接复用的 Agent Skill 提示词，请参阅 **[协议、CLI 与 Agent 集成文档](docs/protocol.zh-CN.md)**（[English](docs/protocol.md)）。
+
 ## 快捷键
 
 ### 窗口与笔记

@@ -72,6 +72,24 @@ Notes are saved automatically as plain `.md` files in `~/Library/Application Sup
 - **Per-view scroll memory**: Every note, the notes list, Recently Deleted, and Settings remember their scroll positions.
 - **Local-first storage**: Plain Markdown files with a small JSON metadata file — no accounts, no cloud lock-in.
 
+## URL Scheme, CLI & Agent Integration
+
+Jotling ships with an agent-friendly local protocol (`v1`) so scripts, launchers, and AI agents can capture, search, and read notes silently without stealing focus:
+
+```sh
+# Trigger via URL scheme (macOS)
+open "jotling://create?title=Idea&text=Agent-friendly%20notes"
+
+# Capture long Markdown via CLI (returns the new note ID)
+git diff HEAD~1 | jotling create --title "Code Review" --stdin --source kimi-code
+
+# Append to today's note or search your notes as JSON
+jotling append today --text "- [ ] Review release notes"
+jotling search "release" --json
+```
+
+See the full **[Protocol, CLI & Agent Integration guide](docs/protocol.md)** ([简体中文](docs/protocol.zh-CN.md)) for setup, all commands, error codes, and a drop-in Agent Skill prompt.
+
 ## Keyboard Shortcuts
 
 ### Window & Notes
