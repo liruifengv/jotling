@@ -42,17 +42,12 @@ cargo build --release
 ./target/release/note-rs
 ```
 
-### Build a macOS `.app` bundle
+### Build a macOS `.app` bundle and `.dmg`
 
 ```sh
 cargo build --release
-APP="target/release/note-rs.app"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target/release/note-rs "$APP/Contents/MacOS/note-rs"
-cp assets/Info.plist "$APP/Contents/Info.plist"
-cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-printf 'APPL????' > "$APP/Contents/PkgInfo"
-codesign --force --sign - "$APP"
+./scripts/package.sh
+# Output: dist/note-rs.app and dist/note-rs-<version>-<arch>.dmg
 ```
 
 The app runs as a menu bar utility (no Dock icon). Press `⌥Space` to show or hide the window, or use the `note.text` icon in the macOS menu bar.
@@ -129,6 +124,18 @@ cargo clippy --all-targets
 cargo run --example preview
 # Output: /tmp/note-rs-previews/*.png (configurable via NOTE_RS_PREVIEW_DIR)
 ```
+
+### CI & Releases
+
+- **CI**: Pushes to `main` and pull requests run `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, and `cargo test --locked` on macOS.
+- **Release**: Bump `version` in `Cargo.toml`, commit, and push a matching tag:
+
+  ```sh
+  git tag v0.1.0
+  git push origin v0.1.0
+  ```
+
+  The release workflow builds `arm64`, `x86_64`, and `universal` `.dmg` installers, generates `SHA256SUMS.txt`, and publishes a GitHub Release automatically. Tags with a prerelease suffix (e.g. `v0.2.0-beta.1`) are marked as prereleases.
 
 ## Built With
 
