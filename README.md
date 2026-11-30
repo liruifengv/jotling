@@ -83,8 +83,9 @@ open "jotling://create?title=Idea&text=Agent-friendly%20notes"
 # Capture long Markdown via CLI (returns the new note ID)
 git diff HEAD~1 | jotling create --title "Code Review" --stdin --source kimi-code
 
-# Append to today's note or search your notes as JSON
+# Append to today's note, update a note, or search as JSON
 jotling append today --text "- [ ] Review release notes"
+jotling update today --stdin < updated.md
 jotling search "release" --json
 ```
 

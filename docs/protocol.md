@@ -47,7 +47,7 @@ There are two ways to talk to Jotling:
 
 ### Windows
 
-1. **URL Scheme**: Jotling registers `jotling://` under `HKCU\Software\Classes\jotling` automatically on launch (no administrator rights required). If you move `jotling.exe`, use **Settings → Re-register URL Protocol** to update the path.
+1. **URL Scheme**: Jotling registers `jotling://` under `HKCU\Software\Classes\jotling` automatically on launch (no administrator rights required). If you move `jotling.exe`, use **Settings → Protocol & CLI → Re-register Protocol** to update the path.
 2. **CLI**: Add the folder containing `jotling.exe` to your user `PATH`, or invoke `jotling.exe` directly:
    ```powershell
    jotling.exe capabilities --json

@@ -61,6 +61,10 @@ impl Default for Settings {
     }
 }
 
+fn default_revision() -> u64 {
+    1
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct NoteMeta {
     pub id: String,
@@ -73,6 +77,12 @@ pub struct NoteMeta {
     pub pin_order: Option<u8>,
     #[serde(default)]
     pub scroll_y: f32,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub idempotency_key: Option<String>,
+    #[serde(default = "default_revision")]
+    pub revision: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -302,6 +312,9 @@ impl NoteStore {
                         pinned: false,
                         pin_order: None,
                         scroll_y: 0.0,
+                        source: None,
+                        idempotency_key: None,
+                        revision: 1,
                     });
                     changed = true;
                 }
@@ -339,6 +352,56 @@ impl NoteStore {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    pub fn note_file_path(&self, id: &str) -> PathBuf {
+        self.note_path(id, false)
+    }
+
+    pub fn meta_for(&self, id: &str) -> Option<&NoteMeta> {
+        self.meta.notes.iter().find(|n| n.id == id)
+    }
+
+    pub fn create_protocol_note(
+        &mut self,
+        markdown: &str,
+        source: Option<String>,
+        key: Option<String>,
+        pinned: bool,
+    ) -> Result<(String, bool)> {
+        if let Some(ref k) = key
+            && let Some(existing) = self
+                .meta
+                .notes
+                .iter()
+                .find(|n| n.idempotency_key.as_ref() == Some(k))
+        {
+            return Ok((existing.id.clone(), false));
+        }
+        let prev_current = self.meta.current_note_id.clone();
+        let id = self.create_note()?;
+        self.meta.current_note_id = prev_current;
+        if let Some(meta) = self.meta.notes.iter_mut().find(|n| n.id == id) {
+            meta.source = source;
+            meta.idempotency_key = key;
+        }
+        if !markdown.is_empty() {
+            self.save_note(&id, markdown)?;
+            if let Some(meta) = self.meta.notes.iter_mut().find(|n| n.id == id) {
+                meta.revision = 1;
+            }
+        }
+        if pinned && !self.is_pinned(&id) {
+            self.toggle_pin(&id)?;
+        }
+        self.flush()?;
+        Ok((id, true))
+    }
+
+    pub fn replace_protocol_note(&mut self, id: &str, markdown: &str) -> Result<u64> {
+        self.save_note(id, markdown)?;
+        self.flush()?;
+        Ok(self.meta_for(id).map(|m| m.revision).unwrap_or(1))
     }
 
     pub fn set_root(&mut self, new_root: PathBuf) -> Result<()> {
@@ -391,6 +454,9 @@ impl NoteStore {
             pinned: false,
             pin_order: None,
             scroll_y: 0.0,
+            source: None,
+            idempotency_key: None,
+            revision: 1,
         });
         self.cache
             .insert(id.clone(), CachedNote::from_markdown(String::new()));
@@ -435,6 +501,7 @@ impl NoteStore {
         self.cache.insert(id.to_string(), cached);
         if should_write && let Some(meta) = self.meta.notes.iter_mut().find(|n| n.id == id) {
             meta.updated_at = Utc::now().timestamp();
+            meta.revision += 1;
         }
         Ok(should_write)
     }
@@ -595,6 +662,9 @@ impl NoteStore {
             pinned: false,
             pin_order: None,
             scroll_y: trash.scroll_y,
+            source: None,
+            idempotency_key: None,
+            revision: 1,
         });
         if trash.was_pinned {
             let _ = self.toggle_pin(id);
@@ -859,4 +929,50 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+pub struct StoreLock {
+    path: PathBuf,
+}
+
+impl StoreLock {
+    pub fn acquire(root: &Path) -> Result<Self> {
+        fs::create_dir_all(root)?;
+        let path = root.join(".lock");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(mut file) => {
+                    let _ = writeln!(file, "{}", std::process::id());
+                    return Ok(Self { path });
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let stale = fs::metadata(&path)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.elapsed().ok())
+                        .is_some_and(|age| age > std::time::Duration::from_secs(30));
+                    if stale {
+                        let _ = fs::remove_file(&path);
+                        continue;
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        bail!("store is locked by another process");
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                Err(err) => return Err(err.into()),
+            }
+        }
+    }
+}
+
+impl Drop for StoreLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
 }

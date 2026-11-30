@@ -362,6 +362,13 @@ fn zh(key: &'static str) -> &'static str {
         "No additional text" => "无额外内容",
 
         "Jotling — Floating Markdown notes" => "Jotling — 悬浮 Markdown 笔记",
+        "Protocol & CLI" => "协议与命令行",
+        "Let scripts and AI agents capture notes silently" => {
+            "让脚本和 AI Agent 在后台静默记录笔记"
+        }
+        "Install CLI" => "安装命令行工具",
+        "Re-register Protocol" => "重新注册协议",
+        "URL protocol registered" => "URL 协议已注册",
         "Toggle Notes" => "显示 / 隐藏笔记",
         "Select Images" => "选择图片",
         "Choose Notes Folder" => "选择笔记文件夹",

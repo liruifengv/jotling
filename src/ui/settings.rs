@@ -34,6 +34,7 @@ pub enum SettingsChange {
     OpenFolder,
     OpenTrash,
     EmptyTrash,
+    SetupProtocol,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -434,6 +435,40 @@ pub fn render_settings(
                 "Saved locally as plain .md files. Fully compatible with Obsidian.",
             ))),
     );
+
+    body = body
+        .child(section_label(tr(lang, "Protocol & CLI"), p))
+        .child(
+            h_flex()
+                .w_full()
+                .rounded(px(8.))
+                .bg(p.surface)
+                .border_1()
+                .border_color(p.border)
+                .p_3()
+                .items_center()
+                .justify_between()
+                .child(label_block(
+                    "jotling:// · jotling CLI",
+                    tr(lang, "Let scripts and AI agents capture notes silently"),
+                    p,
+                ))
+                .child(
+                    Button::new("settings-setup-protocol")
+                        .outline()
+                        .compact()
+                        .small()
+                        .label(if cfg!(target_os = "macos") {
+                            tr(lang, "Install CLI")
+                        } else {
+                            tr(lang, "Re-register Protocol")
+                        })
+                        .on_click({
+                            let on_change = on_change.clone();
+                            move |_, w, cx| on_change(SettingsChange::SetupProtocol, w, cx)
+                        }),
+                ),
+        );
 
     body = body
         .child(section_label(tr(lang, "Recently Deleted"), p))

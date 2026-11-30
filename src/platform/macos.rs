@@ -264,6 +264,10 @@ pub fn is_window_active(window: &Window) -> bool {
     NSApplication::sharedApplication(mtm).isActive() && ns_win.isKeyWindow()
 }
 
+pub fn register_url_scheme() -> std::io::Result<()> {
+    Ok(())
+}
+
 pub fn set_accessory_mode(accessory: bool) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;

@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
@@ -24,13 +25,16 @@ use markdown_editor::{
 };
 
 use crate::actions::*;
+use crate::cli;
 use crate::i18n::{Language, tr, tr_text, trf};
+use crate::ipc::{GuiRequest, WireRequest, WireResponse};
 use crate::platform::{
     GlobalHotkeys, HotkeyTrigger, MenuBarController, MenuCommand, configure_notes_window,
     confirm_destructive, copy_image_file_to_clipboard, is_primary_modifier, is_window_active,
     open_in_default_app, pick_directory, pick_images, read_clipboard_image_png, reveal_in_finder,
     save_file, set_accessory_mode, set_always_on_top, set_window_shown,
 };
+use crate::protocol::{self, Command};
 use crate::store::{AppearancePref, NoteStore, NoteSummary, full_date};
 use crate::ui::browse::{BrowseCallbacks, render_browse};
 use crate::ui::command_palette::{
@@ -111,6 +115,8 @@ pub struct NotesWindow {
     synthetic_paste: Option<String>,
     menu_bar: Option<MenuBarController>,
     hotkey_rx: Option<Receiver<HotkeyTrigger>>,
+    ipc_rx: Option<Receiver<GuiRequest>>,
+    url_queue: Option<Arc<Mutex<Vec<String>>>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -276,7 +282,31 @@ impl NotesWindow {
             synthetic_paste: None,
             menu_bar,
             hotkey_rx,
+            ipc_rx: None,
+            url_queue: None,
             _subscriptions: subscriptions,
+        }
+    }
+
+    pub fn attach_protocol(
+        &mut self,
+        ipc_rx: Receiver<GuiRequest>,
+        url_queue: Arc<Mutex<Vec<String>>>,
+        initial_args: Option<Vec<String>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ipc_rx = Some(ipc_rx);
+        self.url_queue = Some(url_queue);
+        if let Some(args) = initial_args {
+            self.handle_wire_request(
+                WireRequest {
+                    args,
+                    stdin_data: None,
+                },
+                window,
+                cx,
+            );
         }
     }
 
@@ -354,6 +384,157 @@ impl NotesWindow {
                 }
             }
         }
+
+        let mut urls = Vec::new();
+        if let Some(queue) = &self.url_queue
+            && let Ok(mut slot) = queue.lock()
+        {
+            urls.append(&mut slot);
+        }
+        for url in urls {
+            self.handle_wire_request(
+                WireRequest {
+                    args: vec!["--url".into(), url],
+                    stdin_data: None,
+                },
+                window,
+                cx,
+            );
+        }
+
+        let mut pending = Vec::new();
+        if let Some(rx) = &self.ipc_rx {
+            while let Ok(req) = rx.try_recv() {
+                pending.push(req);
+            }
+        }
+        for req in pending {
+            let resp = self.handle_wire_request(req.wire, window, cx);
+            let _ = req.respond.send(resp);
+        }
+    }
+
+    fn reload_current_from_store(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.current.trash {
+            return;
+        }
+        let Ok(md) = self.store.load_note(&self.current.id) else {
+            return;
+        };
+        let offset = self.scroll.offset();
+        self.last_saved_source = md.clone();
+        self.editor.update(cx, |e, cx| {
+            let _ = e.set_source(&md, cx);
+            if self.window_visible {
+                e.focus(window, cx);
+            }
+        });
+        self.scroll.set_offset(offset);
+        cx.notify();
+    }
+
+    pub fn handle_wire_request(
+        &mut self,
+        wire: WireRequest,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> WireResponse {
+        let json_hint = wire.args.iter().any(|a| a == "--json");
+        let parsed = match cli::parse_cli(&wire.args, wire.stdin_data) {
+            Ok(p) => p,
+            Err(err) => {
+                let req = protocol::Request {
+                    command: Command::Capabilities,
+                    json: json_hint,
+                    respond_clipboard: false,
+                };
+                return cli::render_result(&req, &Err(err));
+            }
+        };
+
+        self.save_current_note(cx);
+        let _ = self.store.flush();
+
+        let action = parsed.request.command.name();
+        let prev_id = self.current.id.clone();
+        let result = match &parsed.request.command {
+            Command::Toggle => {
+                self.toggle_window(window, cx);
+                Ok(serde_json::json!({ "visible": self.window_visible }))
+            }
+            Command::Open { target, search } => {
+                let resolved = target
+                    .as_ref()
+                    .map(|t| {
+                        protocol::resolve_target(&mut self.store, t, false, None).map(|(id, _)| id)
+                    })
+                    .transpose();
+                match resolved {
+                    Ok(note_id) => {
+                        self.show_window(window, cx);
+                        if let Some(query) = search {
+                            self.open_browse(false, window, cx);
+                            if !query.is_empty() {
+                                let q = query.clone();
+                                self.browse_input
+                                    .update(cx, |input, cx| input.set_value(q, window, cx));
+                            }
+                        } else if let Some(id) = note_id {
+                            self.switch_to(NoteRef { id, trash: false }, true, window, cx);
+                        }
+                        Ok(serde_json::json!({
+                            "id": self.current.id,
+                            "visible": true,
+                        }))
+                    }
+                    Err(err) => Err(err),
+                }
+            }
+            cmd => {
+                let outcome = protocol::execute_on_store(&mut self.store, cmd, true);
+                if let Ok(data) = &outcome {
+                    if cmd.wants_open() {
+                        if let Some(id) = data["id"].as_str() {
+                            let note_ref = NoteRef {
+                                id: id.to_string(),
+                                trash: false,
+                            };
+                            self.show_window(window, cx);
+                            self.switch_to(note_ref, true, window, cx);
+                        }
+                    } else if data["id"].as_str() == Some(prev_id.as_str())
+                        && matches!(cmd, Command::Append { .. } | Command::Update { .. })
+                    {
+                        self.reload_current_from_store(window, cx);
+                    }
+                }
+                outcome
+            }
+        };
+
+        if parsed.request.respond_clipboard {
+            let envelope = match &result {
+                Ok(data) => protocol::success_envelope(action, data.clone()),
+                Err(err) => protocol::error_envelope(action, err),
+            };
+            cx.write_to_clipboard(ClipboardItem::new_string(envelope.to_string()));
+        }
+
+        let mut resp = cli::render_result(&parsed.request, &result);
+        if resp.exit_code == 0
+            && parsed.show_meta
+            && !parsed.request.json
+            && let Ok(data) = &result
+        {
+            resp.stderr = format!(
+                "id: {}\nrevision: {}\ntitle: {}\npath: {}\n",
+                data["id"].as_str().unwrap_or_default(),
+                data["revision"].as_u64().unwrap_or(1),
+                data["title"].as_str().unwrap_or_default(),
+                data["path"].as_str().unwrap_or_default()
+            );
+        }
+        resp
     }
 
     pub fn show_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1891,6 +2072,33 @@ impl NotesWindow {
             SettingsChange::EmptyTrash => {
                 self.run_app_command(AppCommand::EmptyTrash, window, cx);
                 return;
+            }
+            SettingsChange::SetupProtocol => {
+                if cfg!(target_os = "macos") {
+                    match cli::install_cli_symlink() {
+                        Ok(msg) => self.set_status(msg, cx),
+                        Err(err) => self.set_status(
+                            trf!(
+                                self.lang,
+                                format!("CLI install failed: {err}"),
+                                format!("安装命令行失败：{err}")
+                            ),
+                            cx,
+                        ),
+                    }
+                } else {
+                    match crate::platform::register_url_scheme() {
+                        Ok(()) => self.set_status(tr(self.lang, "URL protocol registered"), cx),
+                        Err(err) => self.set_status(
+                            trf!(
+                                self.lang,
+                                format!("Registration failed: {err}"),
+                                format!("注册协议失败：{err}")
+                            ),
+                            cx,
+                        ),
+                    }
+                }
             }
         }
         let _ = self.store.flush();

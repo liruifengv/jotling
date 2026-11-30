@@ -83,8 +83,9 @@ open "jotling://create?title=灵感&text=对%20Agent%20友好的笔记"
 # 通过 CLI 管道保存长文本（返回新笔记 ID）
 git diff HEAD~1 | jotling create --title "代码审查" --stdin --source kimi-code
 
-# 追加到今日笔记，或以 JSON 格式搜索笔记
+# 追加到今日笔记、整体更新笔记，或以 JSON 格式搜索
 jotling append today --text "- [ ] 审阅发版说明"
+jotling update today --stdin < updated.md
 jotling search "发版" --json
 ```
 

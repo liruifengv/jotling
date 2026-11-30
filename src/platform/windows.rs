@@ -9,6 +9,10 @@ use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, POINT,
 use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
 use windows_sys::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey,
+    RegCreateKeyExW, RegSetValueExW,
+};
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
     Shell_NotifyIconW,
@@ -116,6 +120,60 @@ fn post_tray(hwnd: usize, msg: u32) {
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn write_reg_str(subkey: &str, value_name: Option<&str>, data: &str) -> std::io::Result<()> {
+    let subkey_w = wide(subkey);
+    let value_w = value_name.map(wide);
+    let value_ptr = value_w.as_ref().map_or(ptr::null(), |v| v.as_ptr());
+    let data_w = wide(data);
+    let mut key: HKEY = ptr::null_mut();
+    unsafe {
+        let status = RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            subkey_w.as_ptr(),
+            0,
+            ptr::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_WRITE,
+            ptr::null(),
+            &mut key,
+            ptr::null_mut(),
+        );
+        if status != 0 {
+            return Err(std::io::Error::from_raw_os_error(status as i32));
+        }
+        let set_status = RegSetValueExW(
+            key,
+            value_ptr,
+            0,
+            REG_SZ,
+            data_w.as_ptr().cast(),
+            (data_w.len() * 2) as u32,
+        );
+        RegCloseKey(key);
+        if set_status != 0 {
+            return Err(std::io::Error::from_raw_os_error(set_status as i32));
+        }
+    }
+    Ok(())
+}
+
+pub fn register_url_scheme() -> std::io::Result<()> {
+    let exe = std::env::current_exe()?;
+    let exe_str = exe.to_string_lossy();
+    write_reg_str(r"Software\Classes\jotling", None, "URL:Jotling Protocol")?;
+    write_reg_str(r"Software\Classes\jotling", Some("URL Protocol"), "")?;
+    write_reg_str(
+        r"Software\Classes\jotling\DefaultIcon",
+        None,
+        &format!("\"{exe_str}\",0"),
+    )?;
+    write_reg_str(
+        r"Software\Classes\jotling\shell\open\command",
+        None,
+        &format!("\"{exe_str}\" --url \"%1\""),
+    )
 }
 
 fn run_tray_loop(shared: Arc<Mutex<TrayShared>>, ready: Sender<Option<usize>>) {

@@ -20,13 +20,13 @@ mod windows;
 
 #[cfg(target_os = "macos")]
 pub use macos::{
-    MenuBarController, configure_notes_window, is_window_active, set_accessory_mode,
-    set_always_on_top, set_window_shown,
+    MenuBarController, configure_notes_window, is_window_active, register_url_scheme,
+    set_accessory_mode, set_always_on_top, set_window_shown,
 };
 #[cfg(target_os = "windows")]
 pub use windows::{
     TrayController as MenuBarController, configure_notes_window, is_window_active,
-    set_accessory_mode, set_always_on_top, set_window_shown, system_locale,
+    register_url_scheme, set_accessory_mode, set_always_on_top, set_window_shown, system_locale,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

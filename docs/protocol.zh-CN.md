@@ -47,7 +47,7 @@ Jotling 提供了一套本地优先、对 Agent 友好的协议，让脚本、�
 
 ### Windows
 
-1. **URL Scheme**：Jotling 启动时会自动在当前用户注册表（`HKCU\Software\Classes\jotling`）中注册协议，**无需管理员权限**。如果你移动了 `jotling.exe` 的位置，可在 **设置 → 重新注册 URL 协议** 中一键修复路径。
+1. **URL Scheme**：Jotling 启动时会自动在当前用户注册表（`HKCU\Software\Classes\jotling`）中注册协议，**无需管理员权限**。如果你移动了 `jotling.exe` 的位置，可在 **设置 → 协议与命令行 → 重新注册协议** 中一键修复路径。
 2. **CLI**：将 `jotling.exe` 所在目录加入用户 `PATH`，或直接调用完整路径：
    ```powershell
    jotling.exe capabilities --json
