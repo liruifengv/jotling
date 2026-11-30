@@ -1,0 +1,865 @@
+use std::fs;
+use std::path::Path;
+
+use gpui_kit::{
+    ClipboardItem, Entity, Focusable as _, TestAppContext, VisualTestContext, point, px,
+};
+use markdown_editor::{
+    BlockEditorState, BlockKind, BlockPosition, BlockSelection, MarkKind, MarkState,
+};
+use note_rs::actions::register_keybindings;
+use note_rs::i18n::{Language, LanguagePref, tr};
+use note_rs::platform::{format_hotkey_display, parse_hotkey};
+use note_rs::store::{NoteStore, Settings, extract_doc_info};
+use note_rs::ui::command_palette::{ActionContext, build_actions, filter_actions};
+use note_rs::ui::NotesWindow;
+use note_rs::ui::slash_emoji::Trigger;
+use note_rs::ui::window::{NoteRef, Overlay};
+use tempfile::TempDir;
+
+fn boot(cx: &mut TestAppContext) -> (TempDir, Entity<NotesWindow>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        markdown_editor::init(cx);
+        register_keybindings(cx);
+    });
+    let dir = TempDir::new().expect("tempdir");
+    let root = dir.path().to_path_buf();
+    let store = NoteStore::open(root).expect("open store");
+    let (view, cx) =
+        cx.add_window_view(move |window, cx| NotesWindow::new(store, false, window, cx));
+    view.update_in(cx, |this, window, cx| this.focus_editor(window, cx));
+    settle(cx);
+    (dir, view, cx)
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        window.simulate_next_frame(cx);
+    });
+}
+
+fn source(view: &Entity<NotesWindow>, cx: &mut VisualTestContext) -> String {
+    view.read_with(cx, |this, cx| this.editor.read(cx).source())
+}
+
+fn set_caret(
+    view: &Entity<NotesWindow>,
+    cx: &mut VisualTestContext,
+    leaf_ix: usize,
+    offset: usize,
+) {
+    view.update(cx, |this, cx| {
+        this.editor.update(cx, |e, cx| {
+            let leaf = e.model().document().leaves().nth(leaf_ix).unwrap().id();
+            e.set_selection(BlockSelection::caret(BlockPosition::new(leaf, offset)), cx)
+                .unwrap();
+        });
+    });
+}
+
+fn select_range(
+    view: &Entity<NotesWindow>,
+    cx: &mut VisualTestContext,
+    leaf_ix: usize,
+    start: usize,
+    end: usize,
+) {
+    view.update(cx, |this, cx| {
+        this.editor.update(cx, |e, cx| {
+            let leaf = e.model().document().leaves().nth(leaf_ix).unwrap().id();
+            e.set_selection(
+                BlockSelection::Text {
+                    anchor: BlockPosition::new(leaf, start),
+                    head: BlockPosition::new(leaf, end),
+                },
+                cx,
+            )
+            .unwrap();
+        });
+    });
+}
+
+fn scroll_down(cx: &mut VisualTestContext, amount: f32) {
+    cx.simulate_event(gpui_kit::ScrollEvent {
+        position: point(px(200.), px(250.)),
+        delta: gpui_kit::ScrollDelta::Pixels(point(px(0.), px(-amount))),
+        modifiers: Default::default(),
+        touch_phase: gpui_kit::TouchPhase::Moved,
+        source: gpui_kit::ScrollSource::Pointer,
+    });
+}
+
+fn type_text(text: &str, cx: &mut VisualTestContext) {
+    for ch in text.chars() {
+        cx.simulate_input(&ch.to_string());
+        settle(cx);
+    }
+}
+
+#[gpui_kit::test]
+fn boot_persists_typed_markdown_and_extracts_title(cx: &mut TestAppContext) {
+    let (dir, view, cx) = boot(cx);
+    type_text("# Meeting Notes", cx);
+    cx.simulate_keystrokes("enter");
+    cx.simulate_keystrokes("enter");
+    type_text("Discussed **roadmap** items.", cx);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(400));
+    settle(cx);
+
+    let (note_id, title) = view.update(cx, |this, _| {
+        let id = this.current.id.clone();
+        let title = this.store.current_title(&id, false);
+        (id, title)
+    });
+    let file = dir.path().join("notes").join(format!("{note_id}.md"));
+    let saved = fs::read_to_string(&file).expect("note saved to disk");
+    assert_eq!(
+        title,
+        "Meeting Notes",
+        "source={:?} saved={:?}",
+        source(&view, cx),
+        saved
+    );
+    assert!(saved.contains("# Meeting Notes"), "{saved}");
+    assert!(saved.contains("**roadmap**"), "{saved}");
+}
+
+#[gpui_kit::test]
+fn markdown_input_rules_and_inline_shortcuts(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = boot(cx);
+    type_text("## Section", cx);
+    cx.simulate_input(" ");
+    settle(cx);
+    assert_eq!(source(&view, cx).trim_end(), "## Section");
+    assert_eq!(
+        view.read_with(cx, |this, cx| this.editor.read(cx).block_kind_at_caret()),
+        Some(BlockKind::Heading { level: 2 })
+    );
+
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    type_text("bold", cx);
+    select_range(&view, cx, 1, 0, 4);
+    cx.simulate_keystrokes("cmd-b");
+    settle(cx);
+    assert_eq!(
+        source(&view, cx).replace("## Section \n", "## Section\n"),
+        "## Section\n\n**bold**"
+    );
+
+    cx.simulate_keystrokes("cmd-i");
+    settle(cx);
+    let src = source(&view, cx);
+    assert!(
+        src.contains("***bold***") || src.contains("* **bold**"),
+        "{src}"
+    );
+
+    cx.simulate_keystrokes("cmd-u");
+    settle(cx);
+    view.read_with(cx, |this, cx| {
+        assert_eq!(
+            this.editor.read(cx).model().mark_state(MarkKind::Underline),
+            MarkState::On
+        );
+    });
+
+    cx.simulate_keystrokes("shift-cmd-s");
+    settle(cx);
+    view.read_with(cx, |this, cx| {
+        assert_eq!(
+            this.editor
+                .read(cx)
+                .model()
+                .mark_state(MarkKind::Strikethrough),
+            MarkState::On
+        );
+    });
+
+    set_caret(&view, cx, 0, 3);
+    cx.simulate_keystrokes("alt-cmd-1");
+    settle(cx);
+    assert!(source(&view, cx).starts_with("# Section"));
+    cx.simulate_keystrokes("alt-cmd-0");
+    settle(cx);
+    assert!(source(&view, cx).starts_with("Section"));
+}
+
+#[gpui_kit::test]
+fn slash_menu_filters_navigates_and_applies_without_newline(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = boot(cx);
+    type_text("/h", cx);
+    let (open, count) = view.read_with(cx, |this, _| {
+        let p = this.inline_popup.as_ref().expect("slash popup open");
+        (p.trigger == Trigger::Slash, p.match_count())
+    });
+    assert!(open);
+    assert!(count >= 3, "heading items should match /h");
+
+    cx.simulate_keystrokes("down");
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.inline_popup.as_ref().unwrap().selected),
+        1
+    );
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+
+    view.read_with(cx, |this, cx| {
+        assert!(this.inline_popup.is_none(), "popup closes on enter");
+        assert_eq!(
+            this.editor.read(cx).block_kind_at_caret(),
+            Some(BlockKind::Heading { level: 2 })
+        );
+    });
+    type_text("Chosen via slash", cx);
+    assert_eq!(source(&view, cx), "## Chosen via slash");
+
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    type_text("/task", cx);
+    cx.simulate_keystrokes("enter");
+    type_text("Ship it", cx);
+    settle(cx);
+    assert!(
+        source(&view, cx).contains("- [ ] Ship it"),
+        "{}",
+        source(&view, cx)
+    );
+}
+
+#[gpui_kit::test]
+fn emoji_picker_replaces_shortcode_and_escape_dismisses(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = boot(cx);
+    type_text("Hello :fire", cx);
+    let p = view.read_with(cx, |this, _| {
+        this.inline_popup.clone().expect("emoji popup")
+    });
+    assert_eq!(p.trigger, Trigger::Emoji);
+    assert_eq!(p.query, "fire");
+    assert!(p.match_count() >= 1);
+
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    let src = source(&view, cx);
+    assert!(src.contains("🔥"), "{src}");
+    assert!(!src.contains(":fire"), "{src}");
+
+    type_text(" :smi", cx);
+    assert!(view.read_with(cx, |this, _| this.inline_popup.is_some()));
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(view.read_with(cx, |this, _| this.inline_popup.is_none()));
+    type_text("le", cx);
+    assert_eq!(
+        view.read_with(cx, |this, _| this
+            .inline_popup
+            .as_ref()
+            .map(|p| p.query.clone())),
+        Some("smile".into())
+    );
+}
+
+#[gpui_kit::test]
+fn chinese_language_bilingual_search_and_slash(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        markdown_editor::init(cx);
+        register_keybindings(cx);
+    });
+    let dir = TempDir::new().expect("tempdir");
+    let mut store = NoteStore::open(dir.path().to_path_buf()).expect("open store");
+    store.meta.settings.language = LanguagePref::Chinese;
+    let (view, cx) =
+        cx.add_window_view(move |window, cx| NotesWindow::new(store, false, window, cx));
+    view.update_in(cx, |this, window, cx| {
+        assert_eq!(this.lang, Language::Zh);
+        this.focus_editor(window, cx);
+    });
+    settle(cx);
+
+    type_text("选中文本", cx);
+    select_range(&view, cx, 0, 0, "选中文本".len());
+    cx.simulate_keystrokes("cmd-k");
+    settle(cx);
+    type_text("加粗", cx);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert_eq!(source(&view, cx), "**选中文本**");
+
+    select_range(&view, cx, 0, 0, "选中文本".len());
+    cx.simulate_keystrokes("cmd-k");
+    settle(cx);
+    type_text("bold", cx);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert_eq!(source(&view, cx), "选中文本");
+
+    view.update_in(cx, |this, window, cx| {
+        this.editor.update(cx, |e, cx| {
+            let _ = e.set_source("", cx);
+        });
+        this.focus_editor(window, cx);
+    });
+    settle(cx);
+    type_text("/标题", cx);
+    let count = view.read_with(cx, |this, _| {
+        let p = this.inline_popup.as_ref().expect("chinese slash popup open");
+        assert_eq!(p.query, "标题");
+        p.match_count()
+    });
+    assert_eq!(count, 3);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    type_text("中文标题", cx);
+    assert_eq!(source(&view, cx), "# 中文标题");
+}
+
+#[gpui_kit::test]
+fn cmd_l_opens_link_bar_and_applies_url(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = boot(cx);
+    type_text("Example", cx);
+    select_range(&view, cx, 0, 0, 7);
+    cx.simulate_keystrokes("cmd-l");
+    settle(cx);
+
+    assert!(view.read_with(cx, |this, _| this.link_open));
+    type_text("example.com", cx);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+
+    assert!(!view.read_with(cx, |this, _| this.link_open));
+    assert_eq!(source(&view, cx), "[Example](https://example.com)");
+}
+
+#[gpui_kit::test]
+fn cmd_enter_toggles_task_checked_state(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = boot(cx);
+    type_text("- [ ] Buy milk", cx);
+    settle(cx);
+    assert_eq!(source(&view, cx), "- [ ] Buy milk");
+    cx.simulate_keystrokes("cmd-enter");
+    settle(cx);
+    assert_eq!(source(&view, cx), "- [x] Buy milk");
+    cx.simulate_keystrokes("cmd-enter");
+    settle(cx);
+    assert_eq!(source(&view, cx), "- [ ] Buy milk");
+}
+
+#[gpui_kit::test]
+fn multi_note_create_browse_search_pin_and_history(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = boot(cx);
+    type_text("# Alpha Ideas", cx);
+    let first_id = view.read_with(cx, |this, _| this.current.id.clone());
+
+    cx.simulate_keystrokes("cmd-n");
+    settle(cx);
+    type_text("# Beta TODOs", cx);
+    let second_id = view.read_with(cx, |this, _| this.current.id.clone());
+    assert_ne!(first_id, second_id);
+
+    cx.simulate_keystrokes("cmd-[");
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.current.id.clone()),
+        first_id
+    );
+    cx.simulate_keystrokes("cmd-]");
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.current.id.clone()),
+        second_id
+    );
+
+    cx.simulate_keystrokes("shift-cmd-p");
+    settle(cx);
+    assert!(view.read_with(cx, |this, _| this.store.is_pinned(&this.current.id)));
+
+    cx.simulate_keystrokes("cmd-[");
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.current.id.clone()),
+        first_id
+    );
+    cx.simulate_keystrokes("cmd-1");
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.current.id.clone()),
+        second_id
+    );
+
+    cx.simulate_keystrokes("cmd-p");
+    settle(cx);
+    assert!(matches!(
+        view.read_with(cx, |this, _| this.overlay.clone()),
+        Overlay::Browse { .. }
+    ));
+    type_text("alpha", cx);
+    settle(cx);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.current.id.clone()),
+        first_id
+    );
+    assert_eq!(
+        view.read_with(cx, |this, _| this.overlay.clone()),
+        Overlay::None
+    );
+}
+
+#[gpui_kit::test]
+fn action_panel_cmd_k_filters_and_runs_command(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = boot(cx);
+    type_text("make me bold", cx);
+    select_range(&view, cx, 0, 0, 12);
+
+    cx.simulate_keystrokes("cmd-k");
+    settle(cx);
+    assert!(matches!(
+        view.read_with(cx, |this, _| this.overlay.clone()),
+        Overlay::Actions { .. }
+    ));
+
+    type_text("bold", cx);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+
+    assert_eq!(source(&view, cx), "**make me bold**");
+    assert_eq!(
+        view.read_with(cx, |this, _| this.overlay.clone()),
+        Overlay::None
+    );
+    assert!(cx.update(|window, cx| {
+        view.read(cx)
+            .editor
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window)
+    }));
+}
+
+#[gpui_kit::test]
+fn delete_moves_to_trash_readonly_and_restore_recovers(cx: &mut TestAppContext) {
+    let (dir, view, cx) = boot(cx);
+    type_text("# Doomed Note", cx);
+    cx.simulate_keystrokes("cmd-n");
+    settle(cx);
+    type_text("# Survivor", cx);
+    cx.simulate_keystrokes("cmd-[");
+    settle(cx);
+    let doomed_id = view.read_with(cx, |this, _| this.current.id.clone());
+
+    view.update_in(cx, |this, window, cx| {
+        this.store.flush().unwrap();
+        this.switch_to(
+            NoteRef {
+                id: doomed_id.clone(),
+                trash: false,
+            },
+            false,
+            window,
+            cx,
+        );
+    });
+    settle(cx);
+    cx.simulate_keystrokes("ctrl-shift-backspace");
+    settle(cx);
+
+    assert!(
+        dir.path()
+            .join("trash")
+            .join(format!("{doomed_id}.md"))
+            .exists()
+    );
+    assert!(
+        !dir.path()
+            .join("notes")
+            .join(format!("{doomed_id}.md"))
+            .exists()
+    );
+    assert_ne!(
+        view.read_with(cx, |this, _| this.current.id.clone()),
+        doomed_id
+    );
+
+    view.update_in(cx, |this, window, cx| this.open_browse(true, window, cx));
+    settle(cx);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+
+    view.read_with(cx, |this, cx| {
+        assert!(this.current.trash);
+        assert_eq!(this.current.id, doomed_id);
+        assert!(this.editor.read(cx).is_readonly());
+    });
+    cx.simulate_input("should not appear");
+    settle(cx);
+    assert!(!source(&view, cx).contains("should not appear"));
+
+    cx.simulate_keystrokes("cmd-k");
+    settle(cx);
+    type_text("restore", cx);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+
+    view.read_with(cx, |this, cx| {
+        assert!(!this.current.trash);
+        assert_eq!(this.current.id, doomed_id);
+        assert!(!this.editor.read(cx).is_readonly());
+    });
+    assert!(
+        dir.path()
+            .join("notes")
+            .join(format!("{doomed_id}.md"))
+            .exists()
+    );
+}
+
+#[gpui_kit::test]
+fn trash_permanent_delete_and_empty_trash_switch_to_valid_note(cx: &mut TestAppContext) {
+    let (dir, view, cx) = boot(cx);
+    type_text("# Trash A", cx);
+    let trash_a = view.read_with(cx, |this, _| this.current.id.clone());
+    cx.simulate_keystrokes("ctrl-shift-backspace");
+    settle(cx);
+
+    type_text("# Trash B", cx);
+    let trash_b = view.read_with(cx, |this, _| this.current.id.clone());
+    cx.simulate_keystrokes("ctrl-shift-backspace");
+    settle(cx);
+
+    type_text("# Trash C", cx);
+    let trash_c = view.read_with(cx, |this, _| this.current.id.clone());
+    cx.simulate_keystrokes("ctrl-shift-backspace");
+    settle(cx);
+    assert_eq!(view.read_with(cx, |this, _| this.store.meta.trash.len()), 3);
+
+    view.update_in(cx, |this, window, cx| {
+        this.switch_to(
+            NoteRef {
+                id: trash_a.clone(),
+                trash: true,
+            },
+            true,
+            window,
+            cx,
+        );
+    });
+    settle(cx);
+    cx.simulate_keystrokes("cmd-k");
+    settle(cx);
+    type_text("Delete Permanently", cx);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert!(!dir.path().join("trash").join(format!("{trash_a}.md")).exists());
+    view.read_with(cx, |this, _| {
+        assert!(!this.current.trash);
+        assert_ne!(this.current.id, trash_a);
+        assert_eq!(this.store.meta.trash.len(), 2);
+    });
+
+    view.update_in(cx, |this, window, cx| this.open_browse(true, window, cx));
+    settle(cx);
+    cx.simulate_keystrokes("ctrl-backspace");
+    settle(cx);
+    assert_eq!(view.read_with(cx, |this, _| this.store.meta.trash.len()), 1);
+
+    view.update_in(cx, |this, window, cx| {
+        let trash_id = this.store.meta.trash[0].id.clone();
+        this.switch_to(
+            NoteRef {
+                id: trash_id.clone(),
+                trash: true,
+            },
+            true,
+            window,
+            cx,
+        );
+    });
+    settle(cx);
+    cx.simulate_keystrokes("cmd-k");
+    settle(cx);
+    type_text("Empty Recently Deleted", cx);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert!(!dir.path().join("trash").join(format!("{trash_b}.md")).exists());
+    assert!(!dir.path().join("trash").join(format!("{trash_c}.md")).exists());
+    view.read_with(cx, |this, cx| {
+        assert!(this.store.meta.trash.is_empty());
+        assert!(!this.current.trash);
+        assert!(!this.editor.read(cx).is_readonly());
+    });
+}
+
+#[gpui_kit::test]
+fn scroll_positions_remembered_per_note_and_settings(cx: &mut TestAppContext) {
+    let (dir, view, cx) = boot(cx);
+    let long_doc = |title: &str| {
+        let mut s = format!("# {title}\n\n");
+        for i in 0..50 {
+            s.push_str(&format!("Paragraph {i} with some content to make the note tall.\n\n"));
+        }
+        s
+    };
+
+    let note_a = view.read_with(cx, |this, _| this.current.id.clone());
+    view.update_in(cx, |this, window, cx| {
+        let doc = long_doc("Note A");
+        this.editor.update(cx, |e, cx| {
+            let _ = e.set_source(&doc, cx);
+        });
+        this.focus_editor(window, cx);
+    });
+    settle(cx);
+    scroll_down(cx, 240.);
+    settle(cx);
+    let offset_a = view.read_with(cx, |this, cx| {
+        this.editor.read(cx).scroll_handle().unwrap().offset().y
+    });
+    assert!(offset_a < px(-100.), "note A scrolled down, got {offset_a:?}");
+
+    cx.simulate_keystrokes("cmd-n");
+    settle(cx);
+    let note_b = view.read_with(cx, |this, _| this.current.id.clone());
+    view.update_in(cx, |this, window, cx| {
+        let doc = long_doc("Note B");
+        this.editor.update(cx, |e, cx| {
+            let _ = e.set_source(&doc, cx);
+        });
+        this.focus_editor(window, cx);
+    });
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |this, cx| {
+            this.editor.read(cx).scroll_handle().unwrap().offset().y
+        }),
+        px(0.),
+        "new note starts at top"
+    );
+    scroll_down(cx, 90.);
+    settle(cx);
+    let offset_b = view.read_with(cx, |this, cx| {
+        this.editor.read(cx).scroll_handle().unwrap().offset().y
+    });
+    assert!(offset_b < px(0.));
+
+    cx.simulate_keystrokes("cmd-[");
+    settle(cx);
+    assert_eq!(view.read_with(cx, |this, _| this.current.id.clone()), note_a);
+    assert_eq!(
+        view.read_with(cx, |this, cx| {
+            this.editor.read(cx).scroll_handle().unwrap().offset().y
+        }),
+        offset_a,
+        "note A restores its scroll position"
+    );
+
+    cx.simulate_keystrokes("cmd-]");
+    settle(cx);
+    assert_eq!(view.read_with(cx, |this, _| this.current.id.clone()), note_b);
+    assert_eq!(
+        view.read_with(cx, |this, cx| {
+            this.editor.read(cx).scroll_handle().unwrap().offset().y
+        }),
+        offset_b,
+        "note B restores its scroll position"
+    );
+
+    cx.simulate_keystrokes("cmd-,");
+    settle(cx);
+    scroll_down(cx, 160.);
+    settle(cx);
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    cx.simulate_keystrokes("cmd-[");
+    settle(cx);
+
+    view.update_in(cx, |this, _, cx| {
+        this.save_current_note(cx);
+        this.store.flush().unwrap();
+    });
+    let expected_a: f32 = (-offset_a).into();
+    assert_eq!(
+        view.read_with(cx, |this, _| this.store.scroll_y(&note_a, false)),
+        expected_a
+    );
+    let reopened = NoteStore::open(dir.path().to_path_buf()).unwrap();
+    assert_eq!(reopened.scroll_y(&note_a, false), expected_a);
+    assert!(reopened.meta.settings.settings_scroll_y > 0.0);
+}
+
+#[gpui_kit::test]
+fn zoom_shortcuts_and_format_bar_setting(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = boot(cx);
+    cx.simulate_keystrokes("cmd-=");
+    cx.simulate_keystrokes("cmd-=");
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.store.meta.settings.zoom_percent),
+        120
+    );
+    cx.simulate_keystrokes("cmd--");
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.store.meta.settings.zoom_percent),
+        110
+    );
+    cx.simulate_keystrokes("cmd-0");
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.store.meta.settings.zoom_percent),
+        100
+    );
+
+    cx.simulate_keystrokes("cmd-k");
+    settle(cx);
+    type_text("format bar", cx);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert!(view.read_with(cx, |this, _| this.store.meta.settings.format_bar_visible));
+}
+
+#[gpui_kit::test]
+fn image_drop_copies_asset_and_exposes_image_actions(cx: &mut TestAppContext) {
+    let (dir, view, cx) = boot(cx);
+    let src_png = dir.path().join("screenshot.png");
+    let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 128, 255]));
+    img.save(&src_png).unwrap();
+
+    view.update_in(cx, |this, window, cx| {
+        this.insert_image_files(vec![src_png.clone()], window, cx);
+    });
+    settle(cx);
+
+    let md = source(&view, cx);
+    assert!(md.contains("![screenshot](assets/"), "{md}");
+
+    let leaf_len = view.read_with(cx, |this, cx| {
+        this.editor
+            .read(cx)
+            .model()
+            .document()
+            .leaves()
+            .next()
+            .unwrap()
+            .text()
+            .unwrap()
+            .len()
+    });
+    assert_eq!(leaf_len, '\u{FFFC}'.len_utf8());
+    select_range(&view, cx, 0, 0, '\u{FFFC}'.len_utf8());
+    settle(cx);
+
+    let selected = view.read_with(cx, |this, cx| this.selected_image_path(cx));
+    let selected = selected.expect("selected image resolves to asset path");
+    assert!(selected.exists());
+    assert!(selected.starts_with(dir.path().join("notes/assets")));
+
+    cx.simulate_keystrokes("cmd-k");
+    settle(cx);
+    type_text("quick look", cx);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.quick_look.clone()),
+        Some(selected)
+    );
+    cx.simulate_keystrokes("escape");
+    settle(cx);
+    assert!(view.read_with(cx, |this, _| this.quick_look.is_none()));
+
+    let bad_file = dir.path().join("notes.txt");
+    fs::write(&bad_file, "not an image").unwrap();
+    view.update_in(cx, |this, window, cx| {
+        this.insert_image_files(vec![bad_file.clone()], window, cx);
+    });
+    settle(cx);
+    assert!(!source(&view, cx).contains("notes.txt"));
+}
+
+#[gpui_kit::test]
+fn paste_plain_text_goes_through_host_clipboard_policy(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = boot(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |this, cx| {
+            this.editor.update(cx, |e: &mut BlockEditorState, cx| {
+                e.paste(
+                    ClipboardItem::new_string("# Pasted Title\n\nPasted body".to_string()),
+                    false,
+                    cx,
+                );
+                e.focus(window, cx);
+            });
+        });
+    });
+    settle(cx);
+    assert_eq!(source(&view, cx), "# Pasted Title\n\nPasted body");
+}
+
+#[gpui_kit::test]
+fn store_reopen_discovers_external_markdown_and_keeps_pins(cx: &mut TestAppContext) {
+    let (dir, view, cx) = boot(cx);
+    type_text("# Persistent Note", cx);
+    cx.simulate_keystrokes("shift-cmd-p");
+    settle(cx);
+    view.update(cx, |this, cx| {
+        this.save_current_note(cx);
+        this.store.flush().unwrap();
+    });
+
+    let external = dir.path().join("notes").join("obsidian-note.md");
+    fs::write(&external, "# From Obsidian\n\nEdited outside note-rs.").unwrap();
+
+    let mut reopened = NoteStore::open(dir.path().to_path_buf()).unwrap();
+    let results = reopened.search("obsidian", false);
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].title, "From Obsidian");
+
+    let pinned = reopened.search("", false);
+    assert!(pinned[0].pinned);
+    assert_eq!(pinned[0].title, "Persistent Note");
+    assert_eq!(reopened.note_for_digit(1), Some(pinned[0].id.clone()));
+}
+
+#[test]
+fn hotkey_parser_and_doc_info_edge_cases() {
+    let hk = parse_hotkey("alt+n").expect("valid hotkey");
+    assert!(format_hotkey_display("alt+shift+n").contains('⌥'));
+    assert!(parse_hotkey("alt+").is_err());
+    assert!(parse_hotkey("alt+unknown").is_err());
+    let _ = hk;
+
+    assert_eq!(Settings::default().toggle_hotkey, "alt+space");
+    assert!(parse_hotkey("alt+space").is_ok());
+    assert_eq!(format_hotkey_display("alt+space"), "⌥ Space");
+
+    assert_eq!(Settings::default().language, LanguagePref::System);
+    assert_eq!(tr(Language::Zh, "Settings"), "设置");
+    assert_eq!(tr(Language::En, "Settings"), "Settings");
+    assert_eq!(tr(Language::Zh, "Unmapped"), "Unmapped");
+    let actions = build_actions(&ActionContext {
+        in_trash: false,
+        trash_empty: true,
+        pinned: false,
+        format_bar_visible: false,
+        always_on_top: true,
+        has_image_selected: false,
+        note_has_content: true,
+    });
+    assert!(!filter_actions(&actions, "置顶").is_empty());
+    assert!(!filter_actions(&actions, "pin").is_empty());
+
+    let empty = extract_doc_info("");
+    assert_eq!(empty.title, "New Note");
+    assert_eq!(empty.snippet, "No additional text");
+
+    let formatted = extract_doc_info("## **Hello** `World`\n\n- first\n- second");
+    assert_eq!(formatted.title, "Hello World");
+    assert!(formatted.snippet.contains("first"));
+    assert!(!Path::new("/tmp").is_file());
+}
