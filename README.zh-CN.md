@@ -1,7 +1,7 @@
-# note-rs
+# Jotling
 
 <p align="center">
-  <img src="assets/logo-1024.png" width="128" alt="note-rs 图标">
+  <img src="assets/logo-1024.png" width="128" alt="Jotling 图标">
 </p>
 
 <p align="center">
@@ -10,36 +10,38 @@
 
 一款轻量、始终置顶的 macOS / Windows Markdown 悬浮笔记应用，使用 Rust 与 [GPUI](https://www.gpui.rs) 构建。
 
+*Jotling（jot 匆匆记下 + -ling 微小之物）：在念头溜走之前，随手把它记下来。*
+
 用一个紧凑的悬浮窗口随时记录灵感、会议纪要和待办事项，一键全局唤起。笔记以纯 `.md` 文件保存在本地，可与 Obsidian、VS Code 或任意文本编辑器无缝配合使用。
 
 ## 下载
 
-前往 [GitHub Releases](https://github.com/liruifengv/note-rs/releases/latest) 下载最新安装包：
+前往 [GitHub Releases](https://github.com/liruifengv/jotling/releases/latest) 下载最新安装包：
 
 | 文件 | 平台 / 适用机型 |
 | --- | --- |
-| `note-rs-<version>-arm64.dmg` | macOS — Apple Silicon（M1 / M2 / M3 / M4 及更新机型） |
-| `note-rs-<version>-x86_64.dmg` | macOS — Intel 芯片 Mac |
-| `note-rs-<version>-universal.dmg` | macOS — 通用版本（同时支持 Apple Silicon 和 Intel） |
-| `note-rs-<version>-windows-x86_64.zip` | Windows 10 / 11（x86_64） |
+| `jotling-<version>-arm64.dmg` | macOS — Apple Silicon（M1 / M2 / M3 / M4 及更新机型） |
+| `jotling-<version>-x86_64.dmg` | macOS — Intel 芯片 Mac |
+| `jotling-<version>-universal.dmg` | macOS — 通用版本（同时支持 Apple Silicon 和 Intel） |
+| `jotling-<version>-windows-x86_64.zip` | Windows 10 / 11（x86_64） |
 
 ### 安装
 
 **macOS**
 
-1. 打开下载的 `.dmg` 镜像，将 **note-rs.app** 拖入 **应用程序（Applications）**。
-2. 从启动台或聚焦搜索中打开 **note-rs**。
+1. 打开下载的 `.dmg` 镜像，将 **Jotling.app** 拖入 **应用程序（Applications）**。
+2. 从启动台或聚焦搜索中打开 **Jotling**。
 
-> **首次打开的安全提示**：当前发布版本使用本地 ad-hoc 签名，尚未进行 Apple 开发者证书公证。如果 macOS 提示“无法检查是否包含恶意软件”，请在访达中**右键（或按住 Control 点击）`note-rs.app` → 打开 → 打开**，或前往 **系统设置 → 隐私与安全性 → 仍要打开**。也可以在终端中执行以下命令移除隔离属性：
+> **首次打开的安全提示**：当前发布版本使用本地 ad-hoc 签名，尚未进行 Apple 开发者证书公证。如果 macOS 提示“无法检查是否包含恶意软件”，请在访达中**右键（或按住 Control 点击）`Jotling.app` → 打开 → 打开**，或前往 **系统设置 → 隐私与安全性 → 仍要打开**。也可以在终端中执行以下命令移除隔离属性：
 >
 > ```sh
-> xattr -dr com.apple.quarantine /Applications/note-rs.app
+> xattr -dr com.apple.quarantine /Applications/Jotling.app
 > ```
 
 **Windows**
 
-1. 将 `note-rs-<version>-windows-x86_64.zip` 解压到任意目录。
-2. 双击运行 **note-rs.exe**。如果弹出 Windows SmartScreen 提示，点击 **“更多信息” → “仍要运行”**（当前程序尚未购买代码签名证书）。
+1. 将 `jotling-<version>-windows-x86_64.zip` 解压到任意目录。
+2. 双击运行 **jotling.exe**。如果弹出 Windows SmartScreen 提示，点击 **“更多信息” → “仍要运行”**（当前程序尚未购买代码签名证书）。
 
 ## 快速上手
 
@@ -53,7 +55,7 @@
    - `⇧⌘P` — 置顶当前笔记，之后可随时用 `⌘1`–`⌘9` 快速跳转
 5. **个性化设置**：按 `⌘,` 打开设置，可切换主题（跟随系统 / 浅色 / 深色）、界面语言（English / 简体中文）、全局快捷键以及笔记存储目录。
 
-笔记会自动以纯 `.md` 文件保存在 `~/Library/Application Support/note-rs/notes/`，每篇笔记和各页面的滚动位置都会被记住，重启后自动恢复。
+笔记会自动以纯 `.md` 文件保存在 `~/Library/Application Support/jotling/notes/`，每篇笔记和各页面的滚动位置都会被记住，重启后自动恢复。
 
 ## 功能特性
 
@@ -116,10 +118,10 @@
 
 ## 数据存储
 
-默认情况下，macOS 下笔记保存在 `~/Library/Application Support/note-rs/`，Windows 下保存在 `%APPDATA%\note-rs\`（可通过 `NOTE_RS_DIR` 环境变量覆盖，或在设置中更改目录）：
+默认情况下，macOS 下笔记保存在 `~/Library/Application Support/jotling/`，Windows 下保存在 `%APPDATA%\jotling\`（可通过 `JOTLING_DIR` 环境变量覆盖，或在设置中更改目录）：
 
 ```text
-note-rs/
+jotling/
 ├── metadata.json          # 置顶顺序、当前笔记、滚动位置、回收站索引、设置
 ├── notes/
 │   ├── <note-id>.md       # 纯 Markdown 笔记（首行作为标题）
@@ -147,7 +149,7 @@ cargo run
 ```sh
 cargo build --release
 ./scripts/package.sh
-# 输出：dist/note-rs.app 和 dist/note-rs-<version>-<arch>.dmg
+# 输出：dist/Jotling.app 和 dist/jotling-<version>-<arch>.dmg
 ```
 
 ## 开发
@@ -161,7 +163,7 @@ cargo clippy --all-targets
 
 # 使用离屏 Metal 渲染器输出主要界面状态的 PNG 预览图
 cargo run --example preview
-# 输出：/tmp/note-rs-previews/*.png（可通过 NOTE_RS_PREVIEW_DIR 自定义目录）
+# 输出：/tmp/jotling-previews/*.png（可通过 JOTLING_PREVIEW_DIR 自定义目录）
 ```
 
 ### CI 与发版

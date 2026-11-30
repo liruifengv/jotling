@@ -3952,6 +3952,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "jotling"
+version = "0.1.1"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "base64 0.22.1",
+ "chrono",
+ "dirs 6.0.0",
+ "emojis",
+ "futures",
+ "fuzzy-matcher",
+ "global-hotkey",
+ "gpui-kit",
+ "gpui-kit-markdown-editor",
+ "image",
+ "keyboard-types",
+ "markdown",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "open",
+ "raw-window-handle",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4510,36 +4540,6 @@ version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b11ce00d2594068e8a27c9146fdc5cf9f3ac38eb42c7cd34d05fea618873ac9f"
 dependencies = [
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "note-rs"
-version = "0.1.1"
-dependencies = [
- "anyhow",
- "arboard",
- "base64 0.22.1",
- "chrono",
- "dirs 6.0.0",
- "emojis",
- "futures",
- "fuzzy-matcher",
- "global-hotkey",
- "gpui-kit",
- "gpui-kit-markdown-editor",
- "image",
- "keyboard-types",
- "markdown",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "open",
- "raw-window-handle",
- "serde",
- "serde_json",
- "tempfile",
- "uuid",
  "windows-sys 0.61.2",
 ]
 

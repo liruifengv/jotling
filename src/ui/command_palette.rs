@@ -528,7 +528,7 @@ pub fn build_actions(ctx: &ActionContext) -> Vec<ActionItem> {
     ));
     items.push(ActionItem::new(
         Quit,
-        "Quit note-rs",
+        "Quit Jotling",
         "Application",
         "quit exit close application",
         IconName::Power,

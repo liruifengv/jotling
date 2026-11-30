@@ -72,7 +72,7 @@ impl MenuCommand {
                     tr(lang, "Open Notes Folder")
                 }
             }
-            Self::Quit => tr(lang, "Quit note-rs"),
+            Self::Quit => tr(lang, "Quit Jotling"),
         }
     }
 }
@@ -252,7 +252,7 @@ impl GlobalHotkeys {
         let (tx, rx) = channel();
         let triggers = Arc::clone(&self.triggers);
         std::thread::Builder::new()
-            .name("note-rs-hotkeys".into())
+            .name("jotling-hotkeys".into())
             .spawn(move || {
                 let events = GlobalHotKeyEvent::receiver();
                 while let Ok(event) = events.recv() {

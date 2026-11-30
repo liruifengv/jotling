@@ -295,7 +295,7 @@ fn zh(key: &'static str) -> &'static str {
         "Open Notes Folder in Finder" => "在访达中打开笔记文件夹",
         "Open Notes Folder" => "打开笔记文件夹",
         "Reveal in Explorer" => "在资源管理器中显示",
-        "Quit note-rs" => "退出 note-rs",
+        "Quit Jotling" => "退出 Jotling",
         "No Actions Found" => "未找到匹配的操作",
         "Try searching for format, pin, export, or settings." => "试试搜索格式、置顶、导出或设置。",
         "Action Panel" => "命令面板",
@@ -361,7 +361,7 @@ fn zh(key: &'static str) -> &'static str {
         }
         "No additional text" => "无额外内容",
 
-        "note-rs — Floating Markdown notes" => "note-rs — 悬浮 Markdown 笔记",
+        "Jotling — Floating Markdown notes" => "Jotling — 悬浮 Markdown 笔记",
         "Toggle Notes" => "显示 / 隐藏笔记",
         "Select Images" => "选择图片",
         "Choose Notes Folder" => "选择笔记文件夹",

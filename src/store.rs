@@ -261,12 +261,12 @@ pub struct NoteStore {
 
 impl NoteStore {
     pub fn default_root() -> PathBuf {
-        if let Ok(dir) = std::env::var("NOTE_RS_DIR") {
+        if let Ok(dir) = std::env::var("JOTLING_DIR") {
             return PathBuf::from(dir);
         }
         dirs::data_dir()
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("note-rs")
+            .join("jotling")
     }
 
     pub fn open(root: PathBuf) -> Result<Self> {

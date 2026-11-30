@@ -7,14 +7,14 @@ use gpui_kit::{
 use markdown_editor::{
     BlockEditorState, BlockKind, BlockPosition, BlockSelection, MarkKind, MarkState,
 };
-use note_rs::actions::register_keybindings;
-use note_rs::i18n::{Language, LanguagePref, tr};
-use note_rs::platform::{format_hotkey_display, parse_hotkey};
-use note_rs::store::{NoteStore, Settings, extract_doc_info};
-use note_rs::ui::NotesWindow;
-use note_rs::ui::command_palette::{ActionContext, build_actions, filter_actions};
-use note_rs::ui::slash_emoji::Trigger;
-use note_rs::ui::window::{NoteRef, Overlay};
+use jotling::actions::register_keybindings;
+use jotling::i18n::{Language, LanguagePref, tr};
+use jotling::platform::{format_hotkey_display, parse_hotkey};
+use jotling::store::{NoteStore, Settings, extract_doc_info};
+use jotling::ui::NotesWindow;
+use jotling::ui::command_palette::{ActionContext, build_actions, filter_actions};
+use jotling::ui::slash_emoji::Trigger;
+use jotling::ui::window::{NoteRef, Overlay};
 use tempfile::TempDir;
 
 fn boot(cx: &mut TestAppContext) -> (TempDir, Entity<NotesWindow>, &mut VisualTestContext) {
@@ -884,7 +884,7 @@ fn store_reopen_discovers_external_markdown_and_keeps_pins(cx: &mut TestAppConte
     });
 
     let external = dir.path().join("notes").join("obsidian-note.md");
-    fs::write(&external, "# From Obsidian\n\nEdited outside note-rs.").unwrap();
+    fs::write(&external, "# From Obsidian\n\nEdited outside jotling.").unwrap();
 
     let mut reopened = NoteStore::open(dir.path().to_path_buf()).unwrap();
     let results = reopened.search("obsidian", false);

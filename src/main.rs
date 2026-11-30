@@ -7,10 +7,10 @@ use gpui_kit::{
     AppContext as _, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowKind,
     WindowOptions, point, px, size,
 };
-use note_rs::actions::register_keybindings;
-use note_rs::platform::set_accessory_mode;
-use note_rs::store::NoteStore;
-use note_rs::ui::NotesWindow;
+use jotling::actions::register_keybindings;
+use jotling::platform::set_accessory_mode;
+use jotling::store::NoteStore;
+use jotling::ui::NotesWindow;
 
 fn main() {
     gpui_kit::application()
@@ -20,7 +20,7 @@ fn main() {
             markdown_editor::init(cx);
             register_keybindings(cx);
 
-            cx.on_action(|_: &note_rs::actions::QuitApp, cx| cx.quit());
+            cx.on_action(|_: &jotling::actions::QuitApp, cx| cx.quit());
 
             set_accessory_mode(true);
 
@@ -36,7 +36,7 @@ fn main() {
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
-                    title: Some("note-rs".into()),
+                    title: Some("Jotling".into()),
                     appears_transparent: true,
                     traffic_light_position: Some(point(px(12.), px(12.))),
                 }),

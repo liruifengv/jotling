@@ -7,18 +7,18 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext as _, Bounds, Entity, HeadlessAppContext, Window,
     WindowBounds, WindowOptions, assets::AllAssets, px, size,
 };
-use note_rs::actions::register_keybindings;
-use note_rs::store::NoteStore;
-use note_rs::ui::NotesWindow;
+use jotling::actions::register_keybindings;
+use jotling::store::NoteStore;
+use jotling::ui::NotesWindow;
 
 fn seed_store(root: &std::path::Path) -> NoteStore {
     let mut store = NoteStore::open(root.to_path_buf()).expect("open store");
-    store.meta.settings.appearance = note_rs::store::AppearancePref::Dark;
+    store.meta.settings.appearance = jotling::store::AppearancePref::Dark;
     let welcome = store.meta.current_note_id.clone().unwrap();
     store
         .save_note(
             &welcome,
-            "# Product Launch Plan 🚀\n\nEverything you need for the **Q4 release**, kept *floating* right where you work. Type `/` for blocks or press `⌘K` for actions.\n\n## Key Highlights\n- **Markdown WYSIWYG** with *italic*, ~~strikethrough~~, and `inline code`\n- Global hotkey `⌥Space` to toggle from anywhere\n- Saved locally as plain `.md` files — works with [Obsidian](https://obsidian.md)\n\n### Release Checklist\n- [x] Design floating window & toolbar\n- [x] Implement block editor & slash menu\n- [ ] Record launch demo video\n\n> \"Simplicity is the ultimate sophistication.\" — Leonardo da Vinci\n\n```rust\nfn main() {\n    println!(\"Hello from note-rs on GPUI!\");\n}\n```\n",
+            "# Product Launch Plan 🚀\n\nEverything you need for the **Q4 release**, kept *floating* right where you work. Type `/` for blocks or press `⌘K` for actions.\n\n## Key Highlights\n- **Markdown WYSIWYG** with *italic*, ~~strikethrough~~, and `inline code`\n- Global hotkey `⌥Space` to toggle from anywhere\n- Saved locally as plain `.md` files — works with [Obsidian](https://obsidian.md)\n\n### Release Checklist\n- [x] Design floating window & toolbar\n- [x] Implement block editor & slash menu\n- [ ] Record launch demo video\n\n> \"Simplicity is the ultimate sophistication.\" — Leonardo da Vinci\n\n```rust\nfn main() {\n    println!(\"Hello from jotling on GPUI!\");\n}\n```\n",
         )
         .unwrap();
     let m1 = store.create_note().unwrap();
@@ -108,7 +108,7 @@ fn render(
 
 fn main() {
     let out_dir = PathBuf::from(
-        std::env::var("NOTE_RS_PREVIEW_DIR").unwrap_or_else(|_| "/tmp/note-rs-previews".into()),
+        std::env::var("JOTLING_PREVIEW_DIR").unwrap_or_else(|_| "/tmp/jotling-previews".into()),
     );
     let _ = fs::remove_dir_all(&out_dir);
     fs::create_dir_all(&out_dir).unwrap();
@@ -151,9 +151,9 @@ fn main() {
     render("06-format-bar-light", &out_dir, |cx, handle, view| {
         step(cx, handle, view, |window, cx, view| {
             view.update(cx, |this, cx| {
-                this.store.meta.settings.appearance = note_rs::store::AppearancePref::Light;
+                this.store.meta.settings.appearance = jotling::store::AppearancePref::Light;
                 this.store.meta.settings.format_bar_visible = true;
-                note_rs::ui::apply_appearance(note_rs::store::AppearancePref::Light, window, cx);
+                jotling::ui::apply_appearance(jotling::store::AppearancePref::Light, window, cx);
                 cx.notify();
             });
         });
@@ -168,7 +168,7 @@ fn main() {
             let trash_id = view.read(cx).store.meta.trash[0].id.clone();
             view.update(cx, |this, cx| {
                 this.switch_to(
-                    note_rs::ui::window::NoteRef {
+                    jotling::ui::window::NoteRef {
                         id: trash_id,
                         trash: true,
                     },

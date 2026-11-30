@@ -1,7 +1,7 @@
-# note-rs
+# Jotling
 
 <p align="center">
-  <img src="assets/logo-1024.png" width="128" alt="note-rs icon">
+  <img src="assets/logo-1024.png" width="128" alt="Jotling icon">
 </p>
 
 <p align="center">
@@ -10,36 +10,38 @@
 
 A lightweight, always-on-top Markdown notes app for macOS and Windows, built with Rust and [GPUI](https://www.gpui.rs).
 
+*Jotling (jot + -ling): a tiny thought, jotted down before it slips away.*
+
 Capture thoughts, meeting notes, and todos in a compact floating window that stays above your workspace and is always one global hotkey away. Notes are saved locally as plain `.md` files, so they work seamlessly with Obsidian, VS Code, or any text editor.
 
 ## Download
 
-Grab the latest installer from [GitHub Releases](https://github.com/liruifengv/note-rs/releases/latest):
+Grab the latest installer from [GitHub Releases](https://github.com/liruifengv/jotling/releases/latest):
 
 | File | Platform / Architecture |
 | --- | --- |
-| `note-rs-<version>-arm64.dmg` | macOS — Apple Silicon (M1 / M2 / M3 / M4 and newer) |
-| `note-rs-<version>-x86_64.dmg` | macOS — Intel Macs |
-| `note-rs-<version>-universal.dmg` | macOS — Universal (both Apple Silicon and Intel) |
-| `note-rs-<version>-windows-x86_64.zip` | Windows 10 / 11 (x86_64) |
+| `jotling-<version>-arm64.dmg` | macOS — Apple Silicon (M1 / M2 / M3 / M4 and newer) |
+| `jotling-<version>-x86_64.dmg` | macOS — Intel Macs |
+| `jotling-<version>-universal.dmg` | macOS — Universal (both Apple Silicon and Intel) |
+| `jotling-<version>-windows-x86_64.zip` | Windows 10 / 11 (x86_64) |
 
 ### Install
 
 **macOS**
 
-1. Open the downloaded `.dmg` and drag **note-rs.app** into **Applications**.
-2. Launch **note-rs** from Launchpad or Spotlight.
+1. Open the downloaded `.dmg` and drag **Jotling.app** into **Applications**.
+2. Launch **Jotling** from Launchpad or Spotlight.
 
-> **First-launch Gatekeeper prompt**: Releases are ad-hoc signed and not yet notarized with an Apple Developer certificate. If macOS says the app cannot be checked for malicious software, **right-click (or Control-click) `note-rs.app` in Finder → Open → Open**, or go to **System Settings → Privacy & Security → Open Anyway**. You can also remove the quarantine flag via Terminal:
+> **First-launch Gatekeeper prompt**: Releases are ad-hoc signed and not yet notarized with an Apple Developer certificate. If macOS says the app cannot be checked for malicious software, **right-click (or Control-click) `Jotling.app` in Finder → Open → Open**, or go to **System Settings → Privacy & Security → Open Anyway**. You can also remove the quarantine flag via Terminal:
 >
 > ```sh
-> xattr -dr com.apple.quarantine /Applications/note-rs.app
+> xattr -dr com.apple.quarantine /Applications/Jotling.app
 > ```
 
 **Windows**
 
-1. Extract `note-rs-<version>-windows-x86_64.zip` to a folder of your choice.
-2. Run **note-rs.exe**. If Windows SmartScreen appears, click **More info → Run anyway** (the binary is not code-signed yet).
+1. Extract `jotling-<version>-windows-x86_64.zip` to a folder of your choice.
+2. Run **jotling.exe**. If Windows SmartScreen appears, click **More info → Run anyway** (the binary is not code-signed yet).
 
 ## Quick Start
 
@@ -53,7 +55,7 @@ Grab the latest installer from [GitHub Releases](https://github.com/liruifengv/n
    - `⇧⌘P` — Pin the current note, then jump to it anytime with `⌘1`–`⌘9`
 5. **Make it yours**: Press `⌘,` to open Settings and adjust the theme (System / Light / Dark), language (English / 简体中文), global hotkeys, or notes folder.
 
-Notes are saved automatically as plain `.md` files in `~/Library/Application Support/note-rs/notes/`, and each note remembers its scroll position across launches.
+Notes are saved automatically as plain `.md` files in `~/Library/Application Support/jotling/notes/`, and each note remembers its scroll position across launches.
 
 ## Features
 
@@ -116,10 +118,10 @@ Global hotkeys can be customized in **Settings → Global Hotkeys**. On Windows,
 
 ## Data Storage
 
-By default, notes are stored in `~/Library/Application Support/note-rs/` on macOS and `%APPDATA%\note-rs\` on Windows (override with the `NOTE_RS_DIR` environment variable, or change the folder in Settings):
+By default, notes are stored in `~/Library/Application Support/jotling/` on macOS and `%APPDATA%\jotling\` on Windows (override with the `JOTLING_DIR` environment variable, or change the folder in Settings):
 
 ```text
-note-rs/
+jotling/
 ├── metadata.json          # Pinned order, current note, scroll positions, trash index, settings
 ├── notes/
 │   ├── <note-id>.md       # Plain Markdown notes (first line becomes the title)
@@ -147,7 +149,7 @@ cargo run
 ```sh
 cargo build --release
 ./scripts/package.sh
-# Output: dist/note-rs.app and dist/note-rs-<version>-<arch>.dmg
+# Output: dist/Jotling.app and dist/jotling-<version>-<arch>.dmg
 ```
 
 ## Development
@@ -161,7 +163,7 @@ cargo clippy --all-targets
 
 # Render PNG previews of all major UI states with the offscreen Metal renderer
 cargo run --example preview
-# Output: /tmp/note-rs-previews/*.png (configurable via NOTE_RS_PREVIEW_DIR)
+# Output: /tmp/jotling-previews/*.png (configurable via JOTLING_PREVIEW_DIR)
 ```
 
 ### CI & Releases

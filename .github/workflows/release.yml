@@ -73,7 +73,7 @@ jobs:
 
       - name: Package .app and .dmg
         env:
-          BINARY: target/${{ matrix.target }}/release/note-rs
+          BINARY: target/${{ matrix.target }}/release/jotling
           OUT_DIR: dist/${{ matrix.arch }}
           VERSION: ${{ needs.verify.outputs.version }}
           ARCH: ${{ matrix.arch }}
@@ -90,7 +90,7 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: bin-${{ matrix.arch }}
-          path: target/${{ matrix.target }}/release/note-rs
+          path: target/${{ matrix.target }}/release/jotling
           if-no-files-found: error
 
   universal:
@@ -113,16 +113,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist/universal
-          chmod +x dist/bin/bin-arm64/note-rs dist/bin/bin-x86_64/note-rs
+          chmod +x dist/bin/bin-arm64/jotling dist/bin/bin-x86_64/jotling
           lipo -create \
-            dist/bin/bin-arm64/note-rs \
-            dist/bin/bin-x86_64/note-rs \
-            -output dist/universal/note-rs
-          lipo -info dist/universal/note-rs
+            dist/bin/bin-arm64/jotling \
+            dist/bin/bin-x86_64/jotling \
+            -output dist/universal/jotling
+          lipo -info dist/universal/jotling
 
       - name: Package Universal .app and .dmg
         env:
-          BINARY: dist/universal/note-rs
+          BINARY: dist/universal/jotling
           OUT_DIR: dist/universal
           VERSION: ${{ needs.verify.outputs.version }}
           ARCH: universal
@@ -160,10 +160,10 @@ jobs:
           $ErrorActionPreference = "Stop"
           $stage = "dist\windows\stage"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "target\x86_64-pc-windows-msvc\release\note-rs.exe" "$stage\note-rs.exe"
+          Copy-Item "target\x86_64-pc-windows-msvc\release\jotling.exe" "$stage\jotling.exe"
           Copy-Item "README.md" "$stage\README.md"
           Copy-Item "README.zh-CN.md" "$stage\README.zh-CN.md"
-          $zip = "dist\windows\note-rs-$env:VERSION-windows-x86_64.zip"
+          $zip = "dist\windows\jotling-$env:VERSION-windows-x86_64.zip"
           Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
           Get-Item $zip | Select-Object Name, Length
 

@@ -1,7 +1,7 @@
 use gpui_kit::{App, KeyBinding, actions};
 
 actions!(
-    note_rs,
+    jotling,
     [
         ToggleWindow,
         HideWindow,

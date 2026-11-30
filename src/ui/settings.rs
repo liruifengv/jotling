@@ -499,7 +499,7 @@ pub fn render_settings(
             div()
                 .text_xs()
                 .text_color(p.muted)
-                .child("note-rs · Built with GPUI"),
+                .child("Jotling · Built with GPUI"),
         )
         .child(footer_hint(tr(lang, "Done"), &["esc"], p));
 

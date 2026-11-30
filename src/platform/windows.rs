@@ -66,7 +66,7 @@ impl TrayController {
         let (ready_tx, ready_rx) = channel();
         let thread_shared = Arc::clone(&shared);
         std::thread::Builder::new()
-            .name("note-rs-tray".into())
+            .name("jotling-tray".into())
             .spawn(move || run_tray_loop(thread_shared, ready_tx))
             .ok()?;
         let hwnd = ready_rx.recv().ok()??;
@@ -121,7 +121,7 @@ fn wide(s: &str) -> Vec<u16> {
 fn run_tray_loop(shared: Arc<Mutex<TrayShared>>, ready: Sender<Option<usize>>) {
     unsafe {
         let hinstance = GetModuleHandleW(ptr::null());
-        let class_name = wide("NoteRsTrayWindow");
+        let class_name = wide("JotlingTrayWindow");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(tray_wnd_proc),
             hInstance: hinstance,
@@ -255,7 +255,7 @@ fn tray_data(hwnd: HWND, lang: Language, icon: HICON) -> NOTIFYICONDATAW {
         hIcon: icon,
         ..Default::default()
     };
-    let tip: Vec<u16> = tr(lang, "note-rs — Floating Markdown notes")
+    let tip: Vec<u16> = tr(lang, "Jotling — Floating Markdown notes")
         .encode_utf16()
         .take(127)
         .collect();

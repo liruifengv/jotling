@@ -18,7 +18,7 @@ use crate::i18n::{Language, tr};
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "NoteRsMenuTarget"]
+    #[name = "JotlingMenuTarget"]
     struct StatusMenuTarget;
 
     impl StatusMenuTarget {
@@ -70,7 +70,7 @@ impl MenuBarController {
             if let Some(button) = item.button(mtm) {
                 if let Some(icon) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
                     &NSString::from_str("note.text"),
-                    Some(&NSString::from_str("note-rs")),
+                    Some(&NSString::from_str("Jotling")),
                 ) {
                     icon.setTemplate(true);
                     button.setImage(Some(&icon));
@@ -81,7 +81,7 @@ impl MenuBarController {
             item
         };
 
-        let menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("note-rs"));
+        let menu = NSMenu::initWithTitle(mtm.alloc(), &NSString::from_str("Jotling"));
         let target_obj: &AnyObject = &target;
 
         let mut items = Vec::new();
@@ -152,7 +152,7 @@ impl MenuBarController {
         {
             button.setToolTip(Some(&NSString::from_str(tr(
                 lang,
-                "note-rs — Floating Markdown notes",
+                "Jotling — Floating Markdown notes",
             ))));
         }
         for (cmd, item) in &self.items {

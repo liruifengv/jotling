@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BINARY="${BINARY:-$ROOT_DIR/target/release/note-rs}"
+BINARY="${BINARY:-$ROOT_DIR/target/release/jotling}"
 OUT_DIR="${OUT_DIR:-$ROOT_DIR/dist}"
 VERSION="${VERSION:-$(awk -F'"' '/^version = / { print $2; exit }' "$ROOT_DIR/Cargo.toml")}"
 ARCH="${ARCH:-$(uname -m)}"
@@ -16,15 +16,15 @@ if [[ ! -f "$BINARY" ]]; then
   exit 1
 fi
 
-APP="$OUT_DIR/note-rs.app"
+APP="$OUT_DIR/Jotling.app"
 STAGING="$OUT_DIR/.dmg-staging"
-DMG="$OUT_DIR/note-rs-$VERSION-$ARCH.dmg"
+DMG="$OUT_DIR/jotling-$VERSION-$ARCH.dmg"
 
 rm -rf "$APP" "$STAGING"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$STAGING"
 
-cp "$BINARY" "$APP/Contents/MacOS/note-rs"
-chmod +x "$APP/Contents/MacOS/note-rs"
+cp "$BINARY" "$APP/Contents/MacOS/jotling"
+chmod +x "$APP/Contents/MacOS/jotling"
 cp "$ROOT_DIR/assets/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT_DIR/assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
@@ -35,10 +35,10 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 codesign --force --sign - "$APP"
 codesign --verify "$APP"
 
-ditto "$APP" "$STAGING/note-rs.app"
+ditto "$APP" "$STAGING/Jotling.app"
 ln -s /Applications "$STAGING/Applications"
 rm -f "$DMG"
-hdiutil create -volname "note-rs" -srcfolder "$STAGING" -ov -format UDZO "$DMG" >/dev/null
+hdiutil create -volname "Jotling" -srcfolder "$STAGING" -ov -format UDZO "$DMG" >/dev/null
 rm -rf "$STAGING"
 hdiutil verify "$DMG" >/dev/null
 
