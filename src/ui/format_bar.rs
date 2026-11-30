@@ -11,7 +11,7 @@ use markdown_editor::{
 type ClickHandler = Box<dyn Fn(&mut Window, &mut App) + 'static>;
 
 use crate::i18n::{Language, tr};
-use crate::ui::theme::{Palette, icon, text_tooltip};
+use crate::ui::theme::{Palette, icon, shortcut_hint, text_tooltip};
 
 #[allow(clippy::too_many_arguments)]
 pub fn render_format_bar(
@@ -61,7 +61,7 @@ pub fn render_format_bar(
             if let Some(handler) = handler {
                 btn = btn
                     .cursor_pointer()
-                    .tooltip(text_tooltip(tr(lang, tooltip)))
+                    .tooltip(text_tooltip(shortcut_hint(tr(lang, tooltip))))
                     .hover(|s| s.bg(p.surface_hover))
                     .on_click(move |_, window, cx| handler(window, cx));
             }

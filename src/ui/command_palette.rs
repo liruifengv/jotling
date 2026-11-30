@@ -141,9 +141,13 @@ pub fn build_actions(ctx: &ActionContext) -> Vec<ActionItem> {
         ));
         items.push(ActionItem::new(
             RevealImage,
-            "Reveal in Finder",
+            if cfg!(target_os = "macos") {
+                "Reveal in Finder"
+            } else {
+                "Reveal in Explorer"
+            },
             "Image",
-            "finder reveal file image",
+            "finder explorer reveal file image",
             IconName::FolderOpen,
             &[],
         ));
@@ -512,9 +516,13 @@ pub fn build_actions(ctx: &ActionContext) -> Vec<ActionItem> {
     ));
     items.push(ActionItem::new(
         OpenFolder,
-        "Open Notes Folder in Finder",
+        if cfg!(target_os = "macos") {
+            "Open Notes Folder in Finder"
+        } else {
+            "Open Notes Folder"
+        },
         "Application",
-        "open folder directory markdown obsidian",
+        "open folder directory finder explorer markdown obsidian",
         IconName::FolderOpen,
         &[],
     ));

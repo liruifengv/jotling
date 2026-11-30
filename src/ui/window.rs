@@ -27,9 +27,9 @@ use crate::actions::*;
 use crate::i18n::{Language, tr, tr_text, trf};
 use crate::platform::{
     GlobalHotkeys, HotkeyTrigger, MenuBarController, MenuCommand, configure_notes_window,
-    confirm_destructive, copy_image_file_to_clipboard, is_window_active, open_in_default_app,
-    pick_directory, pick_images, read_clipboard_image_png, reveal_in_finder, save_file,
-    set_accessory_mode, set_always_on_top, set_window_shown,
+    confirm_destructive, copy_image_file_to_clipboard, is_primary_modifier, is_window_active,
+    open_in_default_app, pick_directory, pick_images, read_clipboard_image_png, reveal_in_finder,
+    save_file, set_accessory_mode, set_always_on_top, set_window_shown,
 };
 use crate::store::{AppearancePref, NoteStore, NoteSummary, full_date};
 use crate::ui::browse::{BrowseCallbacks, render_browse};
@@ -39,7 +39,7 @@ use crate::ui::command_palette::{
 use crate::ui::format_bar::render_format_bar;
 use crate::ui::settings::{SettingsChange, render_settings};
 use crate::ui::slash_emoji::{InlinePopup, SlashId, Trigger, detect_trigger, render_inline_popup};
-use crate::ui::theme::{Palette, footer_hint, icon, kbd, toolbar_button};
+use crate::ui::theme::{Palette, footer_hint, icon, kbd, shortcut_hint, toolbar_button};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NoteRef {
@@ -289,16 +289,18 @@ impl NotesWindow {
         cx.notify();
     }
 
-    fn run_modal<R: 'static>(
+    fn spawn_prompt<R: 'static>(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        modal: impl FnOnce() -> R + 'static,
+        rx: futures::channel::oneshot::Receiver<R>,
         on_done: impl FnOnce(&mut Self, R, &mut Window, &mut Context<Self>) + 'static,
     ) {
         let handle = window.window_handle();
         cx.spawn(async move |this, cx| {
-            let result = modal();
+            let Ok(result) = rx.await else {
+                return;
+            };
             let _ = handle.update(cx, |_, window, cx| {
                 let _ = this.update(cx, |this, cx| on_done(this, result, window, cx));
             });
@@ -412,18 +414,24 @@ impl NotesWindow {
         }
 
         if !matches!(self.overlay, Overlay::None) {
-            match (key, mods.platform, mods.shift, mods.control, mods.alt) {
+            let primary = is_primary_modifier(mods);
+            let other = if cfg!(target_os = "macos") {
+                mods.control
+            } else {
+                mods.platform
+            };
+            match (key, primary, mods.shift, other, mods.alt) {
                 ("escape", false, _, false, false) => {
                     self.close_overlay(window, cx);
                     cx.stop_propagation();
                     return;
                 }
-                ("down" | "n", false, false, ctrl, false) if key == "down" || ctrl => {
+                ("down", false, false, false, false) => {
                     self.move_overlay_selection(1, cx);
                     cx.stop_propagation();
                     return;
                 }
-                ("up" | "p", false, false, ctrl, false) if key == "up" || ctrl => {
+                ("up", false, false, false, false) => {
                     self.move_overlay_selection(-1, cx);
                     cx.stop_propagation();
                     return;
@@ -441,6 +449,11 @@ impl NotesWindow {
                     return;
                 }
                 ("backspace", false, false, true, false) => {
+                    self.delete_selected_in_browse(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                ("backspace", true, false, false, false) => {
                     self.delete_selected_in_browse(window, cx);
                     cx.stop_propagation();
                     return;
@@ -521,11 +534,15 @@ impl NotesWindow {
             return;
         }
 
-        if mods.platform
+        if is_primary_modifier(mods)
             && !mods.shift
-            && !mods.control
             && !mods.alt
             && !self.link_open
+            && (if cfg!(target_os = "macos") {
+                !mods.control
+            } else {
+                !mods.platform
+            })
             && let Some(digit) = key
                 .chars()
                 .next()
@@ -980,39 +997,35 @@ impl NotesWindow {
                 let id = note.id.clone();
                 if in_trash {
                     let lang = self.lang;
-                    self.run_modal(
+                    let rx = confirm_destructive(
+                        lang,
+                        tr(lang, "Delete Note Permanently?"),
+                        tr(
+                            lang,
+                            "This note will be deleted immediately. You cannot undo this action.",
+                        ),
+                        tr(lang, "Delete"),
                         window,
                         cx,
-                        move || {
-                            confirm_destructive(
-                                lang,
-                                tr(lang, "Delete Note Permanently?"),
-                                tr(
-                                    lang,
-                                    "This note will be deleted immediately. You cannot undo this action.",
-                                ),
-                                tr(lang, "Delete"),
-                            )
-                        },
-                        move |this, confirmed, window, cx| {
-                            if !confirmed {
-                                cx.notify();
+                    );
+                    self.spawn_prompt(window, cx, rx, move |this, answer, window, cx| {
+                        if answer != 0 {
+                            cx.notify();
+                            return;
+                        }
+                        let _ = this.store.delete_permanently(&id);
+                        if this.current.id == id && this.current.trash {
+                            let fallback = this
+                                .store
+                                .most_recent_note_id()
+                                .or_else(|| this.store.create_note().ok());
+                            if let Some(id) = fallback {
+                                this.switch_to(NoteRef { id, trash: false }, true, window, cx);
                                 return;
                             }
-                            let _ = this.store.delete_permanently(&id);
-                            if this.current.id == id && this.current.trash {
-                                let fallback = this
-                                    .store
-                                    .most_recent_note_id()
-                                    .or_else(|| this.store.create_note().ok());
-                                if let Some(id) = fallback {
-                                    this.switch_to(NoteRef { id, trash: false }, true, window, cx);
-                                    return;
-                                }
-                            }
-                            cx.notify();
-                        },
-                    );
+                        }
+                        cx.notify();
+                    });
                 } else {
                     let _ = self.store.delete_note(&id);
                     if self.current.id == id
@@ -1247,16 +1260,13 @@ impl NotesWindow {
             SlashId::HorizontalRule => EditorCommand::InsertBlock(BlockKind::HorizontalRule),
             SlashId::Table => EditorCommand::InsertTable { rows: 3, cols: 3 },
             SlashId::Image => {
-                let lang = self.lang;
-                self.run_modal(
-                    window,
-                    cx,
-                    move || pick_images(lang),
-                    |this, paths, window, cx| {
+                let rx = pick_images(self.lang, cx);
+                self.spawn_prompt(window, cx, rx, |this, paths, window, cx| {
+                    if let Ok(Some(paths)) = paths {
                         this.insert_image_files(paths, window, cx);
-                        this.focus_editor(window, cx);
-                    },
-                );
+                    }
+                    this.focus_editor(window, cx);
+                });
                 return;
             }
         };
@@ -1430,75 +1440,62 @@ impl NotesWindow {
             ExportMarkdown => {
                 let title = self.store.current_title(&self.current.id, false);
                 let md = self.editor.read(cx).source();
-                self.run_modal(
-                    window,
-                    cx,
-                    move || {
-                        save_file(
-                            &format!("{}.md", sanitize_filename(&title)),
-                            &["md", "markdown"],
-                        )
-                    },
-                    |this, path, window, cx| {
-                        if let Some(path) = path {
-                            match std::fs::write(&path, md) {
-                                Ok(()) => this.set_status(
-                                    trf!(
-                                        this.lang,
-                                        format!("Exported to {}", path.display()),
-                                        format!("已导出到 {}", path.display())
-                                    ),
-                                    cx,
+                let rx = save_file(&format!("{}.md", sanitize_filename(&title)), cx);
+                self.spawn_prompt(window, cx, rx, |this, path, window, cx| {
+                    if let Ok(Some(path)) = path {
+                        match std::fs::write(&path, md) {
+                            Ok(()) => this.set_status(
+                                trf!(
+                                    this.lang,
+                                    format!("Exported to {}", path.display()),
+                                    format!("已导出到 {}", path.display())
                                 ),
-                                Err(e) => this.set_status(
-                                    trf!(
-                                        this.lang,
-                                        format!("Export failed: {e}"),
-                                        format!("导出失败：{e}")
-                                    ),
-                                    cx,
+                                cx,
+                            ),
+                            Err(e) => this.set_status(
+                                trf!(
+                                    this.lang,
+                                    format!("Export failed: {e}"),
+                                    format!("导出失败：{e}")
                                 ),
-                            }
+                                cx,
+                            ),
                         }
-                        this.focus_editor(window, cx);
-                    },
-                );
+                    }
+                    this.focus_editor(window, cx);
+                });
                 return;
             }
             ExportHtml => {
                 self.save_current_note(cx);
                 let title = self.store.current_title(&self.current.id, false);
                 let html = self.store.export_html(&self.current.id);
-                self.run_modal(
-                    window,
-                    cx,
-                    move || save_file(&format!("{}.html", sanitize_filename(&title)), &["html"]),
-                    |this, path, window, cx| {
-                        if let Some(path) = path {
-                            match html.and_then(|html| {
-                                std::fs::write(&path, html).map_err(anyhow::Error::from)
-                            }) {
-                                Ok(()) => this.set_status(
-                                    trf!(
-                                        this.lang,
-                                        format!("Exported to {}", path.display()),
-                                        format!("已导出到 {}", path.display())
-                                    ),
-                                    cx,
+                let rx = save_file(&format!("{}.html", sanitize_filename(&title)), cx);
+                self.spawn_prompt(window, cx, rx, |this, path, window, cx| {
+                    if let Ok(Some(path)) = path {
+                        match html.and_then(|html| {
+                            std::fs::write(&path, html).map_err(anyhow::Error::from)
+                        }) {
+                            Ok(()) => this.set_status(
+                                trf!(
+                                    this.lang,
+                                    format!("Exported to {}", path.display()),
+                                    format!("已导出到 {}", path.display())
                                 ),
-                                Err(e) => this.set_status(
-                                    trf!(
-                                        this.lang,
-                                        format!("Export failed: {e}"),
-                                        format!("导出失败：{e}")
-                                    ),
-                                    cx,
+                                cx,
+                            ),
+                            Err(e) => this.set_status(
+                                trf!(
+                                    this.lang,
+                                    format!("Export failed: {e}"),
+                                    format!("导出失败：{e}")
                                 ),
-                            }
+                                cx,
+                            ),
                         }
-                        this.focus_editor(window, cx);
-                    },
-                );
+                    }
+                    this.focus_editor(window, cx);
+                });
                 return;
             }
             DeleteNote => {
@@ -1528,36 +1525,32 @@ impl NotesWindow {
             }
             DeleteAllNotes => {
                 let lang = self.lang;
-                self.run_modal(
+                let rx = confirm_destructive(
+                    lang,
+                    tr(lang, "Delete All Notes?"),
+                    tr(lang, "All notes will be moved to Recently Deleted."),
+                    tr(lang, "Delete All"),
                     window,
                     cx,
-                    move || {
-                        confirm_destructive(
-                            lang,
-                            tr(lang, "Delete All Notes?"),
-                            tr(lang, "All notes will be moved to Recently Deleted."),
-                            tr(lang, "Delete All"),
-                        )
-                    },
-                    |this, confirmed, window, cx| {
-                        if confirmed {
-                            let _ = this.store.delete_all_notes();
-                            if let Some(next) = this.store.meta.current_note_id.clone() {
-                                this.switch_to(
-                                    NoteRef {
-                                        id: next,
-                                        trash: false,
-                                    },
-                                    true,
-                                    window,
-                                    cx,
-                                );
-                                return;
-                            }
-                        }
-                        this.focus_editor(window, cx);
-                    },
                 );
+                self.spawn_prompt(window, cx, rx, |this, answer, window, cx| {
+                    if answer == 0 {
+                        let _ = this.store.delete_all_notes();
+                        if let Some(next) = this.store.meta.current_note_id.clone() {
+                            this.switch_to(
+                                NoteRef {
+                                    id: next,
+                                    trash: false,
+                                },
+                                true,
+                                window,
+                                cx,
+                            );
+                            return;
+                        }
+                    }
+                    this.focus_editor(window, cx);
+                });
                 return;
             }
             RestoreNote => {
@@ -1572,43 +1565,39 @@ impl NotesWindow {
             }
             DeletePermanently => {
                 let lang = self.lang;
-                self.run_modal(
+                let rx = confirm_destructive(
+                    lang,
+                    tr(lang, "Delete Note Permanently?"),
+                    tr(
+                        lang,
+                        "This note will be deleted immediately. You cannot undo this action.",
+                    ),
+                    tr(lang, "Delete"),
                     window,
                     cx,
-                    move || {
-                        confirm_destructive(
-                            lang,
-                            tr(lang, "Delete Note Permanently?"),
-                            tr(
-                                lang,
-                                "This note will be deleted immediately. You cannot undo this action.",
-                            ),
-                            tr(lang, "Delete"),
-                        )
-                    },
-                    |this, confirmed, window, cx| {
-                        if confirmed {
-                            let _ = this.store.delete_permanently(&this.current.id);
-                            let next = this
-                                .store
-                                .most_recent_note_id()
-                                .or_else(|| this.store.create_note().ok());
-                            if let Some(next) = next {
-                                this.switch_to(
-                                    NoteRef {
-                                        id: next,
-                                        trash: false,
-                                    },
-                                    true,
-                                    window,
-                                    cx,
-                                );
-                                return;
-                            }
-                        }
-                        this.focus_editor(window, cx);
-                    },
                 );
+                self.spawn_prompt(window, cx, rx, |this, answer, window, cx| {
+                    if answer == 0 {
+                        let _ = this.store.delete_permanently(&this.current.id);
+                        let next = this
+                            .store
+                            .most_recent_note_id()
+                            .or_else(|| this.store.create_note().ok());
+                        if let Some(next) = next {
+                            this.switch_to(
+                                NoteRef {
+                                    id: next,
+                                    trash: false,
+                                },
+                                true,
+                                window,
+                                cx,
+                            );
+                            return;
+                        }
+                    }
+                    this.focus_editor(window, cx);
+                });
                 return;
             }
             EmptyTrash => {
@@ -1617,52 +1606,46 @@ impl NotesWindow {
                     return;
                 }
                 let lang = self.lang;
-                self.run_modal(
+                let rx = confirm_destructive(
+                    lang,
+                    tr(lang, "Empty Recently Deleted?"),
+                    &trf!(
+                        lang,
+                        format!("Permanently delete {count} note(s)? You cannot undo this action."),
+                        format!("将永久删除 {count} 篇笔记，此操作无法撤销。")
+                    ),
+                    tr(lang, "Empty"),
                     window,
                     cx,
-                    move || {
-                        confirm_destructive(
-                            lang,
-                            tr(lang, "Empty Recently Deleted?"),
-                            &trf!(
-                                lang,
-                                format!(
-                                    "Permanently delete {count} note(s)? You cannot undo this action."
-                                ),
-                                format!("将永久删除 {count} 篇笔记，此操作无法撤销。")
-                            ),
-                            tr(lang, "Empty"),
-                        )
-                    },
-                    |this, confirmed, window, cx| {
-                        if !confirmed {
-                            this.focus_editor(window, cx);
+                );
+                self.spawn_prompt(window, cx, rx, |this, answer, window, cx| {
+                    if answer != 0 {
+                        this.focus_editor(window, cx);
+                        return;
+                    }
+                    let _ = this.store.empty_trash();
+                    if this.current.trash {
+                        let next = this
+                            .store
+                            .most_recent_note_id()
+                            .or_else(|| this.store.create_note().ok());
+                        if let Some(next) = next {
+                            this.switch_to(
+                                NoteRef {
+                                    id: next,
+                                    trash: false,
+                                },
+                                true,
+                                window,
+                                cx,
+                            );
+                            this.set_status(tr(this.lang, "Recently Deleted emptied"), cx);
                             return;
                         }
-                        let _ = this.store.empty_trash();
-                        if this.current.trash {
-                            let next = this
-                                .store
-                                .most_recent_note_id()
-                                .or_else(|| this.store.create_note().ok());
-                            if let Some(next) = next {
-                                this.switch_to(
-                                    NoteRef {
-                                        id: next,
-                                        trash: false,
-                                    },
-                                    true,
-                                    window,
-                                    cx,
-                                );
-                                this.set_status(tr(this.lang, "Recently Deleted emptied"), cx);
-                                return;
-                            }
-                        }
-                        this.set_status(tr(this.lang, "Recently Deleted emptied"), cx);
-                        this.focus_editor(window, cx);
-                    },
-                );
+                    }
+                    this.set_status(tr(this.lang, "Recently Deleted emptied"), cx);
+                    this.focus_editor(window, cx);
+                });
                 return;
             }
             Bold => self.run_editor_command(EditorCommand::ToggleMark(MarkKind::Bold), window, cx),
@@ -1721,16 +1704,13 @@ impl NotesWindow {
                 self.run_editor_command(EditorCommand::InsertTable { rows: 3, cols: 3 }, window, cx)
             }
             AddImage => {
-                let lang = self.lang;
-                self.run_modal(
-                    window,
-                    cx,
-                    move || pick_images(lang),
-                    |this, paths, window, cx| {
+                let rx = pick_images(self.lang, cx);
+                self.spawn_prompt(window, cx, rx, |this, paths, window, cx| {
+                    if let Ok(Some(paths)) = paths {
                         this.insert_image_files(paths, window, cx);
-                        this.focus_editor(window, cx);
-                    },
-                );
+                    }
+                    this.focus_editor(window, cx);
+                });
                 return;
             }
             MoveItemUp => {
@@ -1784,45 +1764,36 @@ impl NotesWindow {
                         .and_then(|s| s.to_str())
                         .unwrap_or("image.png")
                         .to_string();
-                    let ext = path
-                        .extension()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("png")
-                        .to_string();
-                    self.run_modal(
-                        window,
-                        cx,
-                        move || save_file(&name, &[&ext]),
-                        move |this, dest, window, cx| {
-                            if let Some(dest) = dest {
-                                match std::fs::copy(&path, &dest) {
-                                    Ok(_) => this.set_status(
-                                        trf!(
-                                            this.lang,
-                                            format!("Saved to {}", dest.display()),
-                                            format!("已保存到 {}", dest.display())
-                                        ),
-                                        cx,
+                    let rx = save_file(&name, cx);
+                    self.spawn_prompt(window, cx, rx, move |this, dest, window, cx| {
+                        if let Ok(Some(dest)) = dest {
+                            match std::fs::copy(&path, &dest) {
+                                Ok(_) => this.set_status(
+                                    trf!(
+                                        this.lang,
+                                        format!("Saved to {}", dest.display()),
+                                        format!("已保存到 {}", dest.display())
                                     ),
-                                    Err(e) => this.set_status(
-                                        trf!(
-                                            this.lang,
-                                            format!("Save failed: {e}"),
-                                            format!("保存失败：{e}")
-                                        ),
-                                        cx,
+                                    cx,
+                                ),
+                                Err(e) => this.set_status(
+                                    trf!(
+                                        this.lang,
+                                        format!("Save failed: {e}"),
+                                        format!("保存失败：{e}")
                                     ),
-                                }
+                                    cx,
+                                ),
                             }
-                            this.focus_editor(window, cx);
-                        },
-                    );
+                        }
+                        this.focus_editor(window, cx);
+                    });
                     return;
                 }
             }
             RevealImage => {
                 if let Some(path) = self.selected_image_path(cx) {
-                    reveal_in_finder(&path);
+                    reveal_in_finder(&path, cx);
                 }
             }
             OpenSettings => {
@@ -1889,30 +1860,27 @@ impl NotesWindow {
                 }
             }
             SettingsChange::ChooseFolder => {
-                let lang = self.lang;
-                self.run_modal(
-                    window,
-                    cx,
-                    move || pick_directory(lang),
-                    |this, dir, window, cx| {
-                        if let Some(dir) = dir {
-                            if let Err(e) = this.store.set_root(dir) {
-                                this.set_status(
-                                    trf!(
-                                        this.lang,
-                                        format!("Could not open folder: {e}"),
-                                        format!("无法打开文件夹：{e}")
-                                    ),
-                                    cx,
-                                );
-                            }
-                            if let Some(id) = this.store.meta.current_note_id.clone() {
-                                this.switch_to(NoteRef { id, trash: false }, false, window, cx);
-                            }
+                let rx = pick_directory(self.lang, cx);
+                self.spawn_prompt(window, cx, rx, |this, dir, window, cx| {
+                    if let Ok(Some(mut dirs)) = dir
+                        && let Some(dir) = dirs.pop()
+                    {
+                        if let Err(e) = this.store.set_root(dir) {
+                            this.set_status(
+                                trf!(
+                                    this.lang,
+                                    format!("Could not open folder: {e}"),
+                                    format!("无法打开文件夹：{e}")
+                                ),
+                                cx,
+                            );
                         }
-                        cx.notify();
-                    },
-                );
+                        if let Some(id) = this.store.meta.current_note_id.clone() {
+                            this.switch_to(NoteRef { id, trash: false }, false, window, cx);
+                        }
+                    }
+                    cx.notify();
+                });
                 return;
             }
             SettingsChange::OpenFolder => open_in_default_app(self.store.root()),
@@ -1962,7 +1930,7 @@ impl NotesWindow {
                     .child(toolbar_button(
                         "nav-back",
                         IconName::ChevronLeft,
-                        tr(self.lang, "Back (⌘[)"),
+                        shortcut_hint(tr(self.lang, "Back (⌘[)")),
                         p,
                         can_back,
                         cx.listener(|this, _, w, cx| this.go_back(w, cx)),
@@ -1970,7 +1938,7 @@ impl NotesWindow {
                     .child(toolbar_button(
                         "nav-forward",
                         IconName::ChevronRight,
-                        tr(self.lang, "Forward (⌘])"),
+                        shortcut_hint(tr(self.lang, "Forward (⌘])")),
                         p,
                         can_fwd,
                         cx.listener(|this, _, w, cx| this.go_forward(w, cx)),
@@ -2008,7 +1976,7 @@ impl NotesWindow {
                     .child(toolbar_button(
                         "toolbar-browse",
                         IconName::Search,
-                        tr(self.lang, "Browse Notes (⌘P)"),
+                        shortcut_hint(tr(self.lang, "Browse Notes (⌘P)")),
                         p,
                         true,
                         cx.listener(|this, _, w, cx| this.open_browse(false, w, cx)),
@@ -2027,20 +1995,20 @@ impl NotesWindow {
                                 },
                                 if pinned { p.pin } else { p.muted },
                             ))
-                            .tooltip(tr(
+                            .tooltip(shortcut_hint(tr(
                                 self.lang,
                                 if pinned {
                                     "Unpin Note (⇧⌘P)"
                                 } else {
                                     "Pin Note (⇧⌘P)"
                                 },
-                            ))
+                            )))
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_pin_current(cx))),
                     )
                     .child(toolbar_button(
                         "toolbar-actions",
                         IconName::Command,
-                        tr(self.lang, "Action Panel (⌘K)"),
+                        shortcut_hint(tr(self.lang, "Action Panel (⌘K)")),
                         p,
                         true,
                         cx.listener(|this, _, w, cx| this.open_actions(w, cx)),
@@ -2048,7 +2016,7 @@ impl NotesWindow {
                     .child(toolbar_button(
                         "toolbar-new",
                         IconName::Plus,
-                        tr(self.lang, "New Note (⌘N)"),
+                        shortcut_hint(tr(self.lang, "New Note (⌘N)")),
                         p,
                         true,
                         cx.listener(|this, _, w, cx| this.create_new_note(w, cx)),
@@ -2180,11 +2148,17 @@ impl NotesWindow {
         } else if let Some(url) = &self.hovered_url {
             left = left
                 .child(icon(IconName::ExternalLink, p.accent).size_3p5())
-                .child(div().truncate().text_xs().text_color(p.accent).child(trf!(
-                    self.lang,
-                    format!("{url}  (⌘-click to open)"),
-                    format!("{url}  (按住 ⌘ 点击打开)")
-                )));
+                .child(
+                    div()
+                        .truncate()
+                        .text_xs()
+                        .text_color(p.accent)
+                        .child(shortcut_hint(&trf!(
+                            self.lang,
+                            format!("{url}  (⌘-click to open)"),
+                            format!("{url}  (按住 ⌘ 点击打开)")
+                        ))),
+                );
         } else {
             left = left.child(div().text_xs().text_color(p.subtle).child(trf!(
                 self.lang,
@@ -2349,16 +2323,14 @@ impl NotesWindow {
                     view_link.update(cx, |this, cx| this.request_link(cx));
                 },
                 move |w, cx| {
+                    let rx = pick_images(lang, cx);
                     view_img.update(cx, |this, cx| {
-                        this.run_modal(
-                            w,
-                            cx,
-                            move || pick_images(lang),
-                            |this, paths, w, cx| {
+                        this.spawn_prompt(w, cx, rx, |this, paths, w, cx| {
+                            if let Ok(Some(paths)) = paths {
                                 this.insert_image_files(paths, w, cx);
-                                this.focus_editor(w, cx);
-                            },
-                        );
+                            }
+                            this.focus_editor(w, cx);
+                        });
                     });
                 },
                 cx,
@@ -2495,7 +2467,11 @@ impl Render for NotesWindow {
             .border_1()
             .border_color(p.border)
             .text_color(p.text)
-            .font_family(".SystemUIFont")
+            .font_family(if cfg!(target_os = "macos") {
+                ".SystemUIFont"
+            } else {
+                "Segoe UI"
+            })
             .track_focus(&self.root_focus)
             .when(overlay_open, |el| el.key_context("NoteOverlay"))
             .on_action(cx.listener(|this, _: &NewNote, w, cx| this.create_new_note(w, cx)))

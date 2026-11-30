@@ -3,7 +3,7 @@ name = "note-rs"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.98"
-description = "A lightweight, always-on-top Markdown notes app for macOS built with Rust and GPUI"
+description = "A lightweight, always-on-top Markdown notes app for macOS and Windows built with Rust and GPUI"
 
 [dependencies]
 gpui-kit = "0.10"
@@ -14,11 +14,19 @@ base64 = "0.22"
 chrono = "0.4"
 dirs = "6"
 emojis = "0.7"
+futures = "0.3"
 fuzzy-matcher = "0.3"
 global-hotkey = "0.6"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "avif"] }
 keyboard-types = "0.7"
 markdown = "1.0"
+open = "5"
+raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", features = ["exception", "std"] }
 objc2-app-kit = { version = "0.3", features = [
     "NSAlert",
@@ -54,11 +62,16 @@ objc2-foundation = { version = "0.3", features = [
     "NSString",
     "NSURL",
 ] }
-open = "5"
-raw-window-handle = "0.6"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [dev-dependencies]
 gpui-kit = { version = "0.10", features = ["test-support"] }

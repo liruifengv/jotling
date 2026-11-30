@@ -18,8 +18,103 @@ fn ca(hex: u32, alpha: f32) -> Hsla {
     c(hex).alpha(alpha)
 }
 
-pub fn text_tooltip(text: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    move |_, cx| cx.new(|_| Tooltip::new(text)).into()
+pub fn text_tooltip(
+    text: impl Into<SharedString>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    move |_, cx| cx.new(|_| Tooltip::new(text.clone())).into()
+}
+
+pub fn kbd_label(label: &str) -> String {
+    if cfg!(target_os = "macos") {
+        return label.to_string();
+    }
+    let mut out = String::new();
+    let mut chars = label.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if matches!(ch, '⌘' | '⌥' | '⇧' | '⌃') {
+            let mut ctrl = false;
+            let mut alt = false;
+            let mut shift = false;
+            let mut cur = Some(ch);
+            while let Some(c) = cur {
+                match c {
+                    '⌘' | '⌃' => ctrl = true,
+                    '⌥' => alt = true,
+                    '⇧' => shift = true,
+                    _ => break,
+                }
+                cur = chars.next();
+            }
+            if ctrl {
+                out.push_str("Ctrl+");
+            }
+            if alt {
+                out.push_str("Alt+");
+            }
+            if shift {
+                out.push_str("Shift+");
+            }
+            if let Some(c) = cur {
+                out.push(c);
+            }
+        } else {
+            out.push_str(match ch {
+                '↵' => "Enter",
+                '⌫' => "Bksp",
+                other => {
+                    out.push(other);
+                    continue;
+                }
+            });
+        }
+    }
+    out
+}
+
+pub fn shortcut_hint(s: &str) -> String {
+    if cfg!(target_os = "macos") {
+        return s.to_string();
+    }
+    let mut out = String::with_capacity(s.len() + 8);
+    let mut chars = s.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if matches!(ch, '⌘' | '⌥' | '⇧' | '⌃') {
+            let mut ctrl = false;
+            let mut alt = false;
+            let mut shift = false;
+            let mut cur = Some(ch);
+            while let Some(c) = cur {
+                match c {
+                    '⌘' | '⌃' => ctrl = true,
+                    '⌥' => alt = true,
+                    '⇧' => shift = true,
+                    _ => break,
+                }
+                cur = chars.next();
+            }
+            let mut parts = Vec::new();
+            if ctrl {
+                parts.push("Ctrl");
+            }
+            if alt {
+                parts.push("Alt");
+            }
+            if shift {
+                parts.push("Shift");
+            }
+            out.push_str(&parts.join("+"));
+            if let Some(c) = cur {
+                if c != '-' {
+                    out.push('+');
+                }
+                out.push(c);
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -103,7 +198,7 @@ pub fn kbd(label: impl Into<SharedString>, p: &Palette) -> Div {
         .text_size(px(11.))
         .font_medium()
         .text_color(p.muted)
-        .child(label.into())
+        .child(kbd_label(&label.into()))
 }
 
 pub fn shortcuts(keys: &[&str], p: &Palette) -> Div {
@@ -117,7 +212,7 @@ pub fn shortcuts(keys: &[&str], p: &Palette) -> Div {
 pub fn toolbar_button(
     id: &'static str,
     name: IconName,
-    tooltip: &'static str,
+    tooltip: impl Into<SharedString>,
     p: &Palette,
     enabled: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,

@@ -14,7 +14,7 @@ pub type SettingsCallback = std::rc::Rc<dyn Fn(SettingsChange, &mut Window, &mut
 use crate::i18n::{Language, LanguagePref, tr, trf};
 use crate::platform::format_hotkey_display;
 use crate::store::{AppearancePref, Settings};
-use crate::ui::theme::{Palette, footer_hint, icon, kbd, section_label};
+use crate::ui::theme::{Palette, footer_hint, icon, kbd, section_label, shortcut_hint};
 
 #[derive(Clone, Debug)]
 pub enum SettingsChange {
@@ -325,7 +325,7 @@ pub fn render_settings(
                     .justify_between()
                     .child(label_block(
                         tr(lang, "Zoom"),
-                        tr(lang, "Adjust note text size (⌘+ / ⌘-)"),
+                        &shortcut_hint(tr(lang, "Adjust note text size (⌘+ / ⌘-)")),
                         p,
                     ))
                     .child(

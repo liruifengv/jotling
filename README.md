@@ -8,7 +8,7 @@
   <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-A lightweight, always-on-top Markdown notes app for macOS, built with Rust and [GPUI](https://www.gpui.rs).
+A lightweight, always-on-top Markdown notes app for macOS and Windows, built with Rust and [GPUI](https://www.gpui.rs).
 
 Capture thoughts, meeting notes, and todos in a compact floating window that stays above your workspace and is always one global hotkey away. Notes are saved locally as plain `.md` files, so they work seamlessly with Obsidian, VS Code, or any text editor.
 
@@ -16,13 +16,16 @@ Capture thoughts, meeting notes, and todos in a compact floating window that sta
 
 Grab the latest installer from [GitHub Releases](https://github.com/liruifengv/note-rs/releases/latest):
 
-| File | macOS Architecture |
+| File | Platform / Architecture |
 | --- | --- |
-| `note-rs-<version>-arm64.dmg` | Apple Silicon (M1 / M2 / M3 / M4 and newer) |
-| `note-rs-<version>-x86_64.dmg` | Intel Macs |
-| `note-rs-<version>-universal.dmg` | Universal (both Apple Silicon and Intel) |
+| `note-rs-<version>-arm64.dmg` | macOS — Apple Silicon (M1 / M2 / M3 / M4 and newer) |
+| `note-rs-<version>-x86_64.dmg` | macOS — Intel Macs |
+| `note-rs-<version>-universal.dmg` | macOS — Universal (both Apple Silicon and Intel) |
+| `note-rs-<version>-windows-x86_64.zip` | Windows 10 / 11 (x86_64) |
 
 ### Install
+
+**macOS**
 
 1. Open the downloaded `.dmg` and drag **note-rs.app** into **Applications**.
 2. Launch **note-rs** from Launchpad or Spotlight.
@@ -33,9 +36,14 @@ Grab the latest installer from [GitHub Releases](https://github.com/liruifengv/n
 > xattr -dr com.apple.quarantine /Applications/note-rs.app
 > ```
 
+**Windows**
+
+1. Extract `note-rs-<version>-windows-x86_64.zip` to a folder of your choice.
+2. Run **note-rs.exe**. If Windows SmartScreen appears, click **More info → Run anyway** (the binary is not code-signed yet).
+
 ## Quick Start
 
-1. **Summon the window**: Press `⌥Space` (Option + Space) from any app to show or hide the floating notes window. You can also click the `note.text` icon in the macOS menu bar (there is no Dock icon).
+1. **Summon the window**: Press `Alt+Space` (`⌥Space` on macOS) from any app to show or hide the floating notes window. You can also click the menu bar icon on macOS or the system tray icon on Windows (right-click the tray icon for the menu). On Windows, `Ctrl` replaces `⌘` in all shortcuts below.
 2. **Write Markdown**: Start typing right away — `#` for headings, `**bold**`, `*italic*`, `- [ ]` for tasks, `>` for quotes, and fenced code blocks are formatted live as you type.
 3. **Insert blocks & emojis**: Type `/` for headings, lists, tables, images, or dividers, and `:name` (e.g. `:fire`) to insert emojis.
 4. **Find & organize notes**:
@@ -85,7 +93,7 @@ Notes are saved automatically as plain `.md` files in `~/Library/Application Sup
 | Settings | `⌘,` |
 | Hide window / close panel | `Esc` or `⌘W` |
 
-Global hotkeys can be customized in **Settings → Global Hotkeys**.
+Global hotkeys can be customized in **Settings → Global Hotkeys**. On Windows, `⌘` maps to `Ctrl` and `⌥` maps to `Alt` (e.g. `⌘K` is `Ctrl+K`).
 
 ### Editing & Formatting
 
@@ -108,7 +116,7 @@ Global hotkeys can be customized in **Settings → Global Hotkeys**.
 
 ## Data Storage
 
-By default, notes are stored in `~/Library/Application Support/note-rs/` (override with the `NOTE_RS_DIR` environment variable, or change the folder in Settings):
+By default, notes are stored in `~/Library/Application Support/note-rs/` on macOS and `%APPDATA%\note-rs\` on Windows (override with the `NOTE_RS_DIR` environment variable, or change the folder in Settings):
 
 ```text
 note-rs/
@@ -125,7 +133,7 @@ Any `.md` file placed directly inside `notes/` is automatically discovered on la
 
 ### Requirements
 
-- macOS (Apple Silicon or Intel)
+- macOS (Apple Silicon or Intel) or Windows 10 / 11 (x86_64)
 - Rust **1.98+** (the repository includes a `rust-toolchain.toml` targeting `stable`)
 
 ### Run
@@ -158,7 +166,7 @@ cargo run --example preview
 
 ### CI & Releases
 
-- **CI**: Pushes to `main` and pull requests run `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, and `cargo test --locked` on macOS.
+- **CI**: Pushes to `main` and pull requests run `cargo fmt --check` plus `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked` on both macOS and Windows.
 - **Release**: Bump `version` in `Cargo.toml`, commit, and push a matching tag:
 
   ```sh
@@ -166,7 +174,7 @@ cargo run --example preview
   git push origin v0.1.0
   ```
 
-  The release workflow builds `arm64`, `x86_64`, and `universal` `.dmg` installers, generates `SHA256SUMS.txt`, and publishes a GitHub Release automatically. Tags with a prerelease suffix (e.g. `v0.2.0-beta.1`) are marked as prereleases.
+  The release workflow builds macOS `arm64`, `x86_64`, and `universal` `.dmg` installers plus a Windows `x86_64` `.zip`, generates `SHA256SUMS.txt`, and publishes a GitHub Release automatically. Tags with a prerelease suffix (e.g. `v0.2.0-beta.1`) are marked as prereleases.
 
 ## Built With
 

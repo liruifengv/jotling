@@ -1,0 +1,452 @@
+use std::ffi::c_void;
+use std::ptr;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+
+use gpui_kit::Window;
+use raw_window_handle::RawWindowHandle;
+use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
+use windows_sys::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::Shell::{
+    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
+    Shell_NotifyIconW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    AppendMenuW, CREATESTRUCTW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW,
+    DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
+    GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowLongPtrW, HICON, HWND_MESSAGE,
+    ICONINFO, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PostMessageW,
+    PostQuitMessage, RegisterClassW, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CLOSE, WM_COMMAND, WM_CREATE,
+    WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE, WM_RBUTTONUP, WNDCLASSW,
+};
+
+use super::MenuCommand;
+use crate::i18n::{Language, tr};
+
+const WM_TRAYICON: u32 = WM_APP + 1;
+const WM_UPDATE_TIP: u32 = WM_APP + 2;
+const WM_SET_VISIBLE: u32 = WM_APP + 3;
+const TRAY_UID: u32 = 1;
+const HWND_TOPMOST: isize = -1;
+const HWND_NOTOPMOST: isize = -2;
+
+struct TrayShared {
+    lang: Language,
+    visible: bool,
+    always_on_top: bool,
+    format_bar: bool,
+    tx: Sender<MenuCommand>,
+}
+
+struct TrayContext {
+    shared: Arc<Mutex<TrayShared>>,
+    icon: HICON,
+}
+
+pub struct TrayController {
+    shared: Arc<Mutex<TrayShared>>,
+    hwnd: Arc<usize>,
+    receiver: Receiver<MenuCommand>,
+}
+
+impl TrayController {
+    pub fn install(lang: Language) -> Option<Self> {
+        let (cmd_tx, cmd_rx) = channel();
+        let shared = Arc::new(Mutex::new(TrayShared {
+            lang,
+            visible: true,
+            always_on_top: true,
+            format_bar: false,
+            tx: cmd_tx,
+        }));
+        let (ready_tx, ready_rx) = channel();
+        let thread_shared = Arc::clone(&shared);
+        std::thread::Builder::new()
+            .name("note-rs-tray".into())
+            .spawn(move || run_tray_loop(thread_shared, ready_tx))
+            .ok()?;
+        let hwnd = ready_rx.recv().ok()??;
+        Some(Self {
+            shared,
+            hwnd: Arc::new(hwnd),
+            receiver: cmd_rx,
+        })
+    }
+
+    pub fn set_language(&self, lang: Language) {
+        self.shared.lock().unwrap().lang = lang;
+        post_tray(*self.hwnd, WM_UPDATE_TIP);
+    }
+
+    pub fn set_visible(&self, visible: bool) {
+        self.shared.lock().unwrap().visible = visible;
+        post_tray(*self.hwnd, WM_SET_VISIBLE);
+    }
+
+    pub fn sync_state(&self, always_on_top: bool, format_bar: bool) {
+        let mut shared = self.shared.lock().unwrap();
+        shared.always_on_top = always_on_top;
+        shared.format_bar = format_bar;
+    }
+
+    pub fn drain(&self) -> Vec<MenuCommand> {
+        let mut out = Vec::new();
+        while let Ok(cmd) = self.receiver.try_recv() {
+            out.push(cmd);
+        }
+        out
+    }
+}
+
+impl Drop for TrayController {
+    fn drop(&mut self) {
+        post_tray(*self.hwnd, WM_CLOSE);
+    }
+}
+
+fn post_tray(hwnd: usize, msg: u32) {
+    unsafe {
+        PostMessageW(hwnd as HWND, msg, 0, 0);
+    }
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn run_tray_loop(shared: Arc<Mutex<TrayShared>>, ready: Sender<Option<usize>>) {
+    unsafe {
+        let hinstance = GetModuleHandleW(ptr::null());
+        let class_name = wide("NoteRsTrayWindow");
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(tray_wnd_proc),
+            hInstance: hinstance,
+            lpszClassName: class_name.as_ptr(),
+            ..Default::default()
+        };
+        if RegisterClassW(&wc) == 0 && GetLastError() != 1410 {
+            let _ = ready.send(None);
+            return;
+        }
+
+        let context = Box::new(TrayContext {
+            shared,
+            icon: create_note_icon(),
+        });
+        let hwnd = CreateWindowExW(
+            0,
+            class_name.as_ptr(),
+            class_name.as_ptr(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            HWND_MESSAGE,
+            ptr::null_mut(),
+            hinstance,
+            Box::into_raw(context) as *const c_void,
+        );
+        if hwnd.is_null() {
+            let _ = ready.send(None);
+            return;
+        }
+        let _ = ready.send(Some(hwnd as usize));
+
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
+unsafe extern "system" fn tray_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_NCCREATE => {
+                let cs = &*(lparam as *const CREATESTRUCTW);
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, cs.lpCreateParams as isize);
+                return DefWindowProcW(hwnd, msg, wparam, lparam);
+            }
+            WM_CREATE => {
+                let ctx = &*(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const TrayContext);
+                add_or_update_tray(hwnd, ctx, true);
+                return 0;
+            }
+            WM_UPDATE_TIP => {
+                let ctx = &*(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const TrayContext);
+                let visible = ctx.shared.lock().unwrap().visible;
+                add_or_update_tray(hwnd, ctx, visible);
+                return 0;
+            }
+            WM_SET_VISIBLE => {
+                let ctx = &*(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const TrayContext);
+                let visible = ctx.shared.lock().unwrap().visible;
+                if visible {
+                    add_or_update_tray(hwnd, ctx, true);
+                } else {
+                    remove_tray(hwnd);
+                }
+                return 0;
+            }
+            WM_TRAYICON => {
+                let event = (lparam as u32) & 0xFFFF;
+                if event == WM_LBUTTONUP || event == WM_LBUTTONDBLCLK {
+                    let ctx = &*(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const TrayContext);
+                    let _ = ctx
+                        .shared
+                        .lock()
+                        .unwrap()
+                        .tx
+                        .send(MenuCommand::ToggleWindow);
+                } else if event == WM_RBUTTONUP {
+                    show_tray_menu(hwnd);
+                }
+                return 0;
+            }
+            WM_COMMAND => {
+                let cmd_id = (wparam & 0xFFFF) as isize;
+                if let Some(cmd) = MenuCommand::from_tag(cmd_id) {
+                    let ctx = &*(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const TrayContext);
+                    let _ = ctx.shared.lock().unwrap().tx.send(cmd);
+                }
+                return 0;
+            }
+            WM_CLOSE => {
+                DestroyWindow(hwnd);
+                return 0;
+            }
+            WM_DESTROY => {
+                remove_tray(hwnd);
+                let ctx_ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut TrayContext;
+                if !ctx_ptr.is_null() {
+                    let ctx = Box::from_raw(ctx_ptr);
+                    if !ctx.icon.is_null() {
+                        DestroyIcon(ctx.icon);
+                    }
+                    SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                }
+                PostQuitMessage(0);
+                return 0;
+            }
+            _ => {}
+        }
+        DefWindowProcW(hwnd, msg, wparam, lparam)
+    }
+}
+
+fn tray_data(hwnd: HWND, lang: Language, icon: HICON) -> NOTIFYICONDATAW {
+    let mut nid = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: TRAY_UID,
+        uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
+        uCallbackMessage: WM_TRAYICON,
+        hIcon: icon,
+        ..Default::default()
+    };
+    let tip: Vec<u16> = tr(lang, "note-rs — Floating Markdown notes")
+        .encode_utf16()
+        .take(127)
+        .collect();
+    nid.szTip[..tip.len()].copy_from_slice(&tip);
+    nid
+}
+
+fn add_or_update_tray(hwnd: HWND, ctx: &TrayContext, initial: bool) {
+    let lang = ctx.shared.lock().unwrap().lang;
+    let nid = tray_data(hwnd, lang, ctx.icon);
+    let action = if initial { NIM_ADD } else { NIM_MODIFY };
+    unsafe {
+        if Shell_NotifyIconW(action, &nid) == 0 && !initial {
+            Shell_NotifyIconW(NIM_ADD, &nid);
+        }
+    }
+}
+
+fn remove_tray(hwnd: HWND) {
+    let nid = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: TRAY_UID,
+        ..Default::default()
+    };
+    unsafe {
+        Shell_NotifyIconW(NIM_DELETE, &nid);
+    }
+}
+
+fn show_tray_menu(hwnd: HWND) {
+    unsafe {
+        let ctx = &*(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const TrayContext);
+        let (lang, always_on_top, format_bar) = {
+            let s = ctx.shared.lock().unwrap();
+            (s.lang, s.always_on_top, s.format_bar)
+        };
+        let menu = CreatePopupMenu();
+        if menu.is_null() {
+            return;
+        }
+        let add = |cmd: MenuCommand, checked: bool| {
+            let label = wide(cmd.label(lang));
+            let flags = MF_STRING | if checked { MF_CHECKED } else { MF_UNCHECKED };
+            AppendMenuW(menu, flags, cmd as usize, label.as_ptr());
+        };
+
+        add(MenuCommand::ToggleWindow, false);
+        add(MenuCommand::NewNote, false);
+        add(MenuCommand::SearchNotes, false);
+        AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+        add(MenuCommand::ToggleAlwaysOnTop, always_on_top);
+        add(MenuCommand::ToggleFormatBar, format_bar);
+        AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+        add(MenuCommand::OpenSettings, false);
+        add(MenuCommand::OpenFolder, false);
+        AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+        add(MenuCommand::Quit, false);
+
+        let mut pt = POINT::default();
+        GetCursorPos(&mut pt);
+        SetForegroundWindow(hwnd);
+        let selected = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON,
+            pt.x,
+            pt.y,
+            0,
+            hwnd,
+            ptr::null(),
+        );
+        if selected > 0 {
+            PostMessageW(hwnd, WM_COMMAND, selected as usize, 0);
+        }
+        PostMessageW(hwnd, 0, 0, 0);
+        DestroyMenu(menu);
+    }
+}
+
+fn create_note_icon() -> HICON {
+    const N: usize = 32;
+    let mut pixels = [0u32; N * N];
+    for (i, px) in pixels.iter_mut().enumerate() {
+        let x = (i % N) as f32 + 0.5;
+        let y = (i / N) as f32 + 0.5;
+        let in_bg = (1.0..31.0).contains(&x) && (1.0..31.0).contains(&y);
+        if !in_bg {
+            continue;
+        }
+        let (r, g, b, a) = if (7.0..24.0).contains(&x) && (6.0..26.0).contains(&y) {
+            let hash_x = (10.0..11.5).contains(&x) || (13.5..15.0).contains(&x);
+            let hash_y = (10.0..11.5).contains(&y) || (14.0..15.5).contains(&y);
+            if (hash_x && (8.5..17.0).contains(&y)) || (hash_y && (8.5..16.5).contains(&x)) {
+                (67, 56, 202, 255)
+            } else if (17.0..22.0).contains(&x) && (9.5..11.5).contains(&y) {
+                (71, 85, 105, 255)
+            } else if (9.0..22.0).contains(&x) && (y - 19.0).abs() < 1.0 {
+                (203, 213, 225, 255)
+            } else if (18.0..20.0).contains(&x) && (21.0..24.0).contains(&y) {
+                (249, 115, 22, 255)
+            } else {
+                (248, 250, 252, 255)
+            }
+        } else {
+            (79, 70, 229, 255)
+        };
+        *px = ((a as u32) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+    }
+
+    unsafe {
+        let mask = CreateBitmap(N as i32, N as i32, 1, 1, ptr::null());
+        let color = CreateBitmap(N as i32, N as i32, 1, 32, pixels.as_ptr() as *const c_void);
+        let info = ICONINFO {
+            fIcon: 1,
+            hbmMask: mask,
+            hbmColor: color,
+            ..Default::default()
+        };
+        let icon = CreateIconIndirect(&info);
+        if !mask.is_null() {
+            DeleteObject(mask);
+        }
+        if !color.is_null() {
+            DeleteObject(color);
+        }
+        icon
+    }
+}
+
+fn hwnd(window: &Window) -> Option<HWND> {
+    let handle = raw_window_handle::HasWindowHandle::window_handle(window).ok()?;
+    let RawWindowHandle::Win32(win32) = handle.as_raw() else {
+        return None;
+    };
+    Some(win32.hwnd.get() as HWND)
+}
+
+pub fn configure_notes_window(window: &Window, always_on_top: bool) {
+    set_always_on_top(window, always_on_top);
+}
+
+pub fn set_always_on_top(window: &Window, always_on_top: bool) {
+    let Some(hwnd) = hwnd(window) else {
+        return;
+    };
+    let insert_after = if always_on_top {
+        HWND_TOPMOST as HWND
+    } else {
+        HWND_NOTOPMOST as HWND
+    };
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            insert_after,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
+}
+
+pub fn set_window_shown(window: &Window, shown: bool) {
+    let Some(hwnd) = hwnd(window) else {
+        return;
+    };
+    unsafe {
+        if shown {
+            ShowWindow(hwnd, SW_SHOW);
+            SetForegroundWindow(hwnd);
+        } else {
+            ShowWindow(hwnd, SW_HIDE);
+        }
+    }
+}
+
+pub fn is_window_active(window: &Window) -> bool {
+    let Some(hwnd) = hwnd(window) else {
+        return false;
+    };
+    unsafe { GetForegroundWindow() == hwnd }
+}
+
+pub fn set_accessory_mode(_accessory: bool) {}
+
+pub fn system_locale() -> Option<String> {
+    let mut buf = [0u16; 85];
+    let len = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
+    if len <= 0 {
+        return None;
+    }
+    Some(String::from_utf16_lossy(&buf[..(len as usize - 1)]))
+}

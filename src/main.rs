@@ -1,3 +1,8 @@
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
+
 use gpui_kit::{
     AppContext as _, Bounds, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowKind,
     WindowOptions, point, px, size,

@@ -82,6 +82,18 @@ fn select_range(
     });
 }
 
+fn press_keys(cx: &mut VisualTestContext, spec: &str) {
+    let mapped = if cfg!(target_os = "macos") {
+        spec.to_string()
+    } else {
+        spec.split('-')
+            .map(|part| if part == "cmd" { "ctrl" } else { part })
+            .collect::<Vec<_>>()
+            .join("-")
+    };
+    cx.simulate_keystrokes(&mapped);
+}
+
 fn scroll_down(cx: &mut VisualTestContext, amount: f32) {
     cx.simulate_event(gpui_kit::ScrollEvent {
         position: point(px(200.), px(250.)),
@@ -144,14 +156,14 @@ fn markdown_input_rules_and_inline_shortcuts(cx: &mut TestAppContext) {
     settle(cx);
     type_text("bold", cx);
     select_range(&view, cx, 1, 0, 4);
-    cx.simulate_keystrokes("cmd-b");
+    press_keys(cx, "cmd-b");
     settle(cx);
     assert_eq!(
         source(&view, cx).replace("## Section \n", "## Section\n"),
         "## Section\n\n**bold**"
     );
 
-    cx.simulate_keystrokes("cmd-i");
+    press_keys(cx, "cmd-i");
     settle(cx);
     let src = source(&view, cx);
     assert!(
@@ -159,7 +171,7 @@ fn markdown_input_rules_and_inline_shortcuts(cx: &mut TestAppContext) {
         "{src}"
     );
 
-    cx.simulate_keystrokes("cmd-u");
+    press_keys(cx, "cmd-u");
     settle(cx);
     view.read_with(cx, |this, cx| {
         assert_eq!(
@@ -168,7 +180,7 @@ fn markdown_input_rules_and_inline_shortcuts(cx: &mut TestAppContext) {
         );
     });
 
-    cx.simulate_keystrokes("shift-cmd-s");
+    press_keys(cx, "shift-cmd-s");
     settle(cx);
     view.read_with(cx, |this, cx| {
         assert_eq!(
@@ -181,10 +193,10 @@ fn markdown_input_rules_and_inline_shortcuts(cx: &mut TestAppContext) {
     });
 
     set_caret(&view, cx, 0, 3);
-    cx.simulate_keystrokes("alt-cmd-1");
+    press_keys(cx, "alt-cmd-1");
     settle(cx);
     assert!(source(&view, cx).starts_with("# Section"));
-    cx.simulate_keystrokes("alt-cmd-0");
+    press_keys(cx, "alt-cmd-0");
     settle(cx);
     assert!(source(&view, cx).starts_with("Section"));
 }
@@ -284,7 +296,7 @@ fn chinese_language_bilingual_search_and_slash(cx: &mut TestAppContext) {
 
     type_text("选中文本", cx);
     select_range(&view, cx, 0, 0, "选中文本".len());
-    cx.simulate_keystrokes("cmd-k");
+    press_keys(cx, "cmd-k");
     settle(cx);
     type_text("加粗", cx);
     cx.simulate_keystrokes("enter");
@@ -292,7 +304,7 @@ fn chinese_language_bilingual_search_and_slash(cx: &mut TestAppContext) {
     assert_eq!(source(&view, cx), "**选中文本**");
 
     select_range(&view, cx, 0, 0, "选中文本".len());
-    cx.simulate_keystrokes("cmd-k");
+    press_keys(cx, "cmd-k");
     settle(cx);
     type_text("bold", cx);
     cx.simulate_keystrokes("enter");
@@ -327,7 +339,7 @@ fn cmd_l_opens_link_bar_and_applies_url(cx: &mut TestAppContext) {
     let (_dir, view, cx) = boot(cx);
     type_text("Example", cx);
     select_range(&view, cx, 0, 0, 7);
-    cx.simulate_keystrokes("cmd-l");
+    press_keys(cx, "cmd-l");
     settle(cx);
 
     assert!(view.read_with(cx, |this, _| this.link_open));
@@ -345,10 +357,10 @@ fn cmd_enter_toggles_task_checked_state(cx: &mut TestAppContext) {
     type_text("- [ ] Buy milk", cx);
     settle(cx);
     assert_eq!(source(&view, cx), "- [ ] Buy milk");
-    cx.simulate_keystrokes("cmd-enter");
+    press_keys(cx, "cmd-enter");
     settle(cx);
     assert_eq!(source(&view, cx), "- [x] Buy milk");
-    cx.simulate_keystrokes("cmd-enter");
+    press_keys(cx, "cmd-enter");
     settle(cx);
     assert_eq!(source(&view, cx), "- [ ] Buy milk");
 }
@@ -359,43 +371,43 @@ fn multi_note_create_browse_search_pin_and_history(cx: &mut TestAppContext) {
     type_text("# Alpha Ideas", cx);
     let first_id = view.read_with(cx, |this, _| this.current.id.clone());
 
-    cx.simulate_keystrokes("cmd-n");
+    press_keys(cx, "cmd-n");
     settle(cx);
     type_text("# Beta TODOs", cx);
     let second_id = view.read_with(cx, |this, _| this.current.id.clone());
     assert_ne!(first_id, second_id);
 
-    cx.simulate_keystrokes("cmd-[");
+    press_keys(cx, "cmd-[");
     settle(cx);
     assert_eq!(
         view.read_with(cx, |this, _| this.current.id.clone()),
         first_id
     );
-    cx.simulate_keystrokes("cmd-]");
+    press_keys(cx, "cmd-]");
     settle(cx);
     assert_eq!(
         view.read_with(cx, |this, _| this.current.id.clone()),
         second_id
     );
 
-    cx.simulate_keystrokes("shift-cmd-p");
+    press_keys(cx, "shift-cmd-p");
     settle(cx);
     assert!(view.read_with(cx, |this, _| this.store.is_pinned(&this.current.id)));
 
-    cx.simulate_keystrokes("cmd-[");
+    press_keys(cx, "cmd-[");
     settle(cx);
     assert_eq!(
         view.read_with(cx, |this, _| this.current.id.clone()),
         first_id
     );
-    cx.simulate_keystrokes("cmd-1");
+    press_keys(cx, "cmd-1");
     settle(cx);
     assert_eq!(
         view.read_with(cx, |this, _| this.current.id.clone()),
         second_id
     );
 
-    cx.simulate_keystrokes("cmd-p");
+    press_keys(cx, "cmd-p");
     settle(cx);
     assert!(matches!(
         view.read_with(cx, |this, _| this.overlay.clone()),
@@ -421,7 +433,7 @@ fn action_panel_cmd_k_filters_and_runs_command(cx: &mut TestAppContext) {
     type_text("make me bold", cx);
     select_range(&view, cx, 0, 0, 12);
 
-    cx.simulate_keystrokes("cmd-k");
+    press_keys(cx, "cmd-k");
     settle(cx);
     assert!(matches!(
         view.read_with(cx, |this, _| this.overlay.clone()),
@@ -450,10 +462,10 @@ fn action_panel_cmd_k_filters_and_runs_command(cx: &mut TestAppContext) {
 fn delete_moves_to_trash_readonly_and_restore_recovers(cx: &mut TestAppContext) {
     let (dir, view, cx) = boot(cx);
     type_text("# Doomed Note", cx);
-    cx.simulate_keystrokes("cmd-n");
+    press_keys(cx, "cmd-n");
     settle(cx);
     type_text("# Survivor", cx);
-    cx.simulate_keystrokes("cmd-[");
+    press_keys(cx, "cmd-[");
     settle(cx);
     let doomed_id = view.read_with(cx, |this, _| this.current.id.clone());
 
@@ -504,7 +516,7 @@ fn delete_moves_to_trash_readonly_and_restore_recovers(cx: &mut TestAppContext) 
     settle(cx);
     assert!(!source(&view, cx).contains("should not appear"));
 
-    cx.simulate_keystrokes("cmd-k");
+    press_keys(cx, "cmd-k");
     settle(cx);
     type_text("restore", cx);
     cx.simulate_keystrokes("enter");
@@ -554,10 +566,32 @@ fn trash_permanent_delete_and_empty_trash_switch_to_valid_note(cx: &mut TestAppC
         );
     });
     settle(cx);
-    cx.simulate_keystrokes("cmd-k");
+    press_keys(cx, "cmd-k");
     settle(cx);
     type_text("Delete Permanently", cx);
     cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert!(cx.has_pending_prompt());
+    let (delete_label, cancel_label) = view.read_with(cx, |this, _| {
+        (tr(this.lang, "Delete"), tr(this.lang, "Cancel"))
+    });
+    cx.simulate_prompt_answer(cancel_label);
+    settle(cx);
+    assert!(
+        dir.path()
+            .join("trash")
+            .join(format!("{trash_a}.md"))
+            .exists(),
+        "cancelling the prompt keeps the trashed note"
+    );
+
+    press_keys(cx, "cmd-k");
+    settle(cx);
+    type_text("Delete Permanently", cx);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert!(cx.has_pending_prompt());
+    cx.simulate_prompt_answer(delete_label);
     settle(cx);
     assert!(
         !dir.path()
@@ -575,6 +609,10 @@ fn trash_permanent_delete_and_empty_trash_switch_to_valid_note(cx: &mut TestAppC
     settle(cx);
     cx.simulate_keystrokes("ctrl-backspace");
     settle(cx);
+    assert!(cx.has_pending_prompt());
+    let delete_label = view.read_with(cx, |this, _| tr(this.lang, "Delete"));
+    cx.simulate_prompt_answer(delete_label);
+    settle(cx);
     assert_eq!(view.read_with(cx, |this, _| this.store.meta.trash.len()), 1);
 
     view.update_in(cx, |this, window, cx| {
@@ -590,10 +628,14 @@ fn trash_permanent_delete_and_empty_trash_switch_to_valid_note(cx: &mut TestAppC
         );
     });
     settle(cx);
-    cx.simulate_keystrokes("cmd-k");
+    press_keys(cx, "cmd-k");
     settle(cx);
     type_text("Empty Recently Deleted", cx);
     cx.simulate_keystrokes("enter");
+    settle(cx);
+    assert!(cx.has_pending_prompt());
+    let empty_label = view.read_with(cx, |this, _| tr(this.lang, "Empty"));
+    cx.simulate_prompt_answer(empty_label);
     settle(cx);
     assert!(
         !dir.path()
@@ -646,7 +688,7 @@ fn scroll_positions_remembered_per_note_and_settings(cx: &mut TestAppContext) {
         "note A scrolled down, got {offset_a:?}"
     );
 
-    cx.simulate_keystrokes("cmd-n");
+    press_keys(cx, "cmd-n");
     settle(cx);
     let note_b = view.read_with(cx, |this, _| this.current.id.clone());
     view.update_in(cx, |this, window, cx| {
@@ -671,7 +713,7 @@ fn scroll_positions_remembered_per_note_and_settings(cx: &mut TestAppContext) {
     });
     assert!(offset_b < px(0.));
 
-    cx.simulate_keystrokes("cmd-[");
+    press_keys(cx, "cmd-[");
     settle(cx);
     assert_eq!(
         view.read_with(cx, |this, _| this.current.id.clone()),
@@ -685,7 +727,7 @@ fn scroll_positions_remembered_per_note_and_settings(cx: &mut TestAppContext) {
         "note A restores its scroll position"
     );
 
-    cx.simulate_keystrokes("cmd-]");
+    press_keys(cx, "cmd-]");
     settle(cx);
     assert_eq!(
         view.read_with(cx, |this, _| this.current.id.clone()),
@@ -699,13 +741,13 @@ fn scroll_positions_remembered_per_note_and_settings(cx: &mut TestAppContext) {
         "note B restores its scroll position"
     );
 
-    cx.simulate_keystrokes("cmd-,");
+    press_keys(cx, "cmd-,");
     settle(cx);
     scroll_down(cx, 160.);
     settle(cx);
     cx.simulate_keystrokes("escape");
     settle(cx);
-    cx.simulate_keystrokes("cmd-[");
+    press_keys(cx, "cmd-[");
     settle(cx);
 
     view.update_in(cx, |this, _, cx| {
@@ -725,27 +767,27 @@ fn scroll_positions_remembered_per_note_and_settings(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn zoom_shortcuts_and_format_bar_setting(cx: &mut TestAppContext) {
     let (_dir, view, cx) = boot(cx);
-    cx.simulate_keystrokes("cmd-=");
-    cx.simulate_keystrokes("cmd-=");
+    press_keys(cx, "cmd-=");
+    press_keys(cx, "cmd-=");
     settle(cx);
     assert_eq!(
         view.read_with(cx, |this, _| this.store.meta.settings.zoom_percent),
         120
     );
-    cx.simulate_keystrokes("cmd--");
+    press_keys(cx, "cmd--");
     settle(cx);
     assert_eq!(
         view.read_with(cx, |this, _| this.store.meta.settings.zoom_percent),
         110
     );
-    cx.simulate_keystrokes("cmd-0");
+    press_keys(cx, "cmd-0");
     settle(cx);
     assert_eq!(
         view.read_with(cx, |this, _| this.store.meta.settings.zoom_percent),
         100
     );
 
-    cx.simulate_keystrokes("cmd-k");
+    press_keys(cx, "cmd-k");
     settle(cx);
     type_text("format bar", cx);
     cx.simulate_keystrokes("enter");
@@ -789,7 +831,7 @@ fn image_drop_copies_asset_and_exposes_image_actions(cx: &mut TestAppContext) {
     assert!(selected.exists());
     assert!(selected.starts_with(dir.path().join("notes/assets")));
 
-    cx.simulate_keystrokes("cmd-k");
+    press_keys(cx, "cmd-k");
     settle(cx);
     type_text("quick look", cx);
     cx.simulate_keystrokes("enter");
@@ -834,7 +876,7 @@ fn paste_plain_text_goes_through_host_clipboard_policy(cx: &mut TestAppContext) 
 fn store_reopen_discovers_external_markdown_and_keeps_pins(cx: &mut TestAppContext) {
     let (dir, view, cx) = boot(cx);
     type_text("# Persistent Note", cx);
-    cx.simulate_keystrokes("shift-cmd-p");
+    press_keys(cx, "shift-cmd-p");
     settle(cx);
     view.update(cx, |this, cx| {
         this.save_current_note(cx);
@@ -865,7 +907,12 @@ fn hotkey_parser_and_doc_info_edge_cases() {
 
     assert_eq!(Settings::default().toggle_hotkey, "alt+space");
     assert!(parse_hotkey("alt+space").is_ok());
-    assert_eq!(format_hotkey_display("alt+space"), "⌥ Space");
+    let expected_hotkey = if cfg!(target_os = "macos") {
+        "⌥ Space"
+    } else {
+        "Alt+Space"
+    };
+    assert_eq!(format_hotkey_display("alt+space"), expected_hotkey);
 
     assert_eq!(Settings::default().language, LanguagePref::System);
     assert_eq!(tr(Language::Zh, "Settings"), "设置");

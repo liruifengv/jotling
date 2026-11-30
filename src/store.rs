@@ -850,6 +850,13 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
         file.write_all(bytes)?;
         file.sync_all()?;
     }
-    fs::rename(&tmp, path)?;
+    if let Err(err) = fs::rename(&tmp, path) {
+        if cfg!(target_os = "windows") && path.exists() {
+            fs::remove_file(path)?;
+            fs::rename(&tmp, path)?;
+        } else {
+            return Err(err.into());
+        }
+    }
     Ok(())
 }

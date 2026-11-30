@@ -8,7 +8,7 @@
   <a href="README.md">English</a> | <strong>简体中文</strong>
 </p>
 
-一款轻量、始终置顶的 macOS Markdown 悬浮笔记应用，使用 Rust 与 [GPUI](https://www.gpui.rs) 构建。
+一款轻量、始终置顶的 macOS / Windows Markdown 悬浮笔记应用，使用 Rust 与 [GPUI](https://www.gpui.rs) 构建。
 
 用一个紧凑的悬浮窗口随时记录灵感、会议纪要和待办事项，一键全局唤起。笔记以纯 `.md` 文件保存在本地，可与 Obsidian、VS Code 或任意文本编辑器无缝配合使用。
 
@@ -16,13 +16,16 @@
 
 前往 [GitHub Releases](https://github.com/liruifengv/note-rs/releases/latest) 下载最新安装包：
 
-| 文件 | 适用机型 |
+| 文件 | 平台 / 适用机型 |
 | --- | --- |
-| `note-rs-<version>-arm64.dmg` | Apple Silicon（M1 / M2 / M3 / M4 及更新机型） |
-| `note-rs-<version>-x86_64.dmg` | Intel 芯片 Mac |
-| `note-rs-<version>-universal.dmg` | 通用版本（同时支持 Apple Silicon 和 Intel） |
+| `note-rs-<version>-arm64.dmg` | macOS — Apple Silicon（M1 / M2 / M3 / M4 及更新机型） |
+| `note-rs-<version>-x86_64.dmg` | macOS — Intel 芯片 Mac |
+| `note-rs-<version>-universal.dmg` | macOS — 通用版本（同时支持 Apple Silicon 和 Intel） |
+| `note-rs-<version>-windows-x86_64.zip` | Windows 10 / 11（x86_64） |
 
 ### 安装
+
+**macOS**
 
 1. 打开下载的 `.dmg` 镜像，将 **note-rs.app** 拖入 **应用程序（Applications）**。
 2. 从启动台或聚焦搜索中打开 **note-rs**。
@@ -33,9 +36,14 @@
 > xattr -dr com.apple.quarantine /Applications/note-rs.app
 > ```
 
+**Windows**
+
+1. 将 `note-rs-<version>-windows-x86_64.zip` 解压到任意目录。
+2. 双击运行 **note-rs.exe**。如果弹出 Windows SmartScreen 提示，点击 **“更多信息” → “仍要运行”**（当前程序尚未购买代码签名证书）。
+
 ## 快速上手
 
-1. **唤起窗口**：在任意应用中按 `⌥Space`（Option + 空格）即可显示或隐藏悬浮笔记窗口，也可以点击 macOS 菜单栏中的 `note.text` 图标（应用不显示 Dock 图标）。
+1. **唤起窗口**：在任意应用中按 `Alt+Space`（macOS 为 `⌥Space`）即可显示或隐藏悬浮笔记窗口，也可以点击 macOS 菜单栏图标或 Windows 右下角系统托盘图标（右键托盘图标可打开菜单）。在 Windows 上，下文所有 `⌘` 快捷键均对应 `Ctrl` 键。
 2. **直接输入 Markdown**：输入 `#` 标题、`**加粗**`、`*斜体*`、`- [ ]` 待办、`>` 引用或代码块，格式会随输入实时渲染。
 3. **插入区块与表情**：输入 `/` 可插入标题、列表、表格、图片或分割线（中文界面下支持 `/标题`、`/表格` 等中文搜索）；输入 `:名称`（如 `:fire`）可插入 Emoji。
 4. **查找与整理笔记**：
@@ -85,7 +93,7 @@
 | 设置 | `⌘,` |
 | 隐藏窗口 / 关闭面板 | `Esc` 或 `⌘W` |
 
-全局快捷键可在 **设置 → 全局快捷键** 中自定义。
+全局快捷键可在 **设置 → 全局快捷键** 中自定义。在 Windows 上，`⌘` 对应 `Ctrl`，`⌥` 对应 `Alt`（例如 `⌘K` 即 `Ctrl+K`）。
 
 ### 编辑与格式化
 
@@ -108,7 +116,7 @@
 
 ## 数据存储
 
-默认情况下，笔记保存在 `~/Library/Application Support/note-rs/`（可通过 `NOTE_RS_DIR` 环境变量覆盖，或在设置中更改目录）：
+默认情况下，macOS 下笔记保存在 `~/Library/Application Support/note-rs/`，Windows 下保存在 `%APPDATA%\note-rs\`（可通过 `NOTE_RS_DIR` 环境变量覆盖，或在设置中更改目录）：
 
 ```text
 note-rs/
@@ -125,7 +133,7 @@ note-rs/
 
 ### 环境要求
 
-- macOS（Apple Silicon 或 Intel）
+- macOS（Apple Silicon 或 Intel）或 Windows 10 / 11（x86_64）
 - Rust **1.98+**（仓库自带 `rust-toolchain.toml`，使用 `stable` 工具链）
 
 ### 运行
@@ -158,7 +166,7 @@ cargo run --example preview
 
 ### CI 与发版
 
-- **CI**：推送到 `main` 或提交 PR 时，在 macOS 上自动运行 `cargo fmt --check`、`cargo clippy --all-targets --locked -- -D warnings` 和 `cargo test --locked`。
+- **CI**：推送到 `main` 或提交 PR 时，自动运行 `cargo fmt --check`，并在 macOS 和 Windows 双平台上运行 `cargo clippy --all-targets --locked -- -D warnings` 和 `cargo test --locked`。
 - **发版**：更新 `Cargo.toml` 中的 `version`，提交后推送同名标签：
 
   ```sh
@@ -166,7 +174,7 @@ cargo run --example preview
   git push origin v0.1.0
   ```
 
-  发版流水线会自动构建 `arm64`、`x86_64` 和 `universal` 三种 `.dmg` 安装包，生成 `SHA256SUMS.txt` 并发布 GitHub Release。带有预发布后缀的标签（如 `v0.2.0-beta.1`）会自动标记为预发布版本。
+  发版流水线会自动构建 macOS `arm64`、`x86_64`、`universal` 三种 `.dmg` 安装包以及 Windows `x86_64` `.zip` 压缩包，生成 `SHA256SUMS.txt` 并发布 GitHub Release。带有预发布后缀的标签（如 `v0.2.0-beta.1`）会自动标记为预发布版本。
 
 ## 技术栈
 

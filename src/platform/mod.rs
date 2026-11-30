@@ -1,0 +1,365 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
+
+use anyhow::{Context as _, Result, bail};
+use futures::channel::oneshot;
+use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+use gpui_kit::{
+    App, Modifiers as GpuiModifiers, PathPromptOptions, PromptButton, PromptLevel, Window,
+};
+
+use crate::i18n::{Language, tr};
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "windows")]
+mod windows;
+
+#[cfg(target_os = "macos")]
+pub use macos::{
+    MenuBarController, configure_notes_window, is_window_active, set_accessory_mode,
+    set_always_on_top, set_window_shown,
+};
+#[cfg(target_os = "windows")]
+pub use windows::{
+    TrayController as MenuBarController, configure_notes_window, is_window_active,
+    set_accessory_mode, set_always_on_top, set_window_shown, system_locale,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(isize)]
+pub enum MenuCommand {
+    ToggleWindow = 1,
+    NewNote = 2,
+    SearchNotes = 3,
+    ToggleAlwaysOnTop = 4,
+    ToggleFormatBar = 5,
+    OpenSettings = 6,
+    OpenFolder = 7,
+    Quit = 8,
+}
+
+impl MenuCommand {
+    pub fn from_tag(tag: isize) -> Option<Self> {
+        match tag {
+            1 => Some(Self::ToggleWindow),
+            2 => Some(Self::NewNote),
+            3 => Some(Self::SearchNotes),
+            4 => Some(Self::ToggleAlwaysOnTop),
+            5 => Some(Self::ToggleFormatBar),
+            6 => Some(Self::OpenSettings),
+            7 => Some(Self::OpenFolder),
+            8 => Some(Self::Quit),
+            _ => None,
+        }
+    }
+
+    pub fn label(self, lang: Language) -> &'static str {
+        match self {
+            Self::ToggleWindow => tr(lang, "Toggle Notes"),
+            Self::NewNote => tr(lang, "Create New Note"),
+            Self::SearchNotes => tr(lang, "Search Notes"),
+            Self::ToggleAlwaysOnTop => tr(lang, "Always on Top"),
+            Self::ToggleFormatBar => tr(lang, "Show Format Bar"),
+            Self::OpenSettings => tr(lang, "Open Settings…"),
+            Self::OpenFolder => {
+                if cfg!(target_os = "macos") {
+                    tr(lang, "Open Notes Folder in Finder")
+                } else {
+                    tr(lang, "Open Notes Folder")
+                }
+            }
+            Self::Quit => tr(lang, "Quit note-rs"),
+        }
+    }
+}
+
+pub fn is_primary_modifier(mods: GpuiModifiers) -> bool {
+    if cfg!(target_os = "macos") {
+        mods.platform
+    } else {
+        mods.control
+    }
+}
+
+pub fn confirm_destructive(
+    lang: Language,
+    title: &str,
+    message: &str,
+    action_label: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> oneshot::Receiver<usize> {
+    let answers = [
+        PromptButton::ok(action_label.to_string()),
+        PromptButton::cancel(tr(lang, "Cancel").to_string()),
+    ];
+    window.prompt(PromptLevel::Warning, title, Some(message), &answers, cx)
+}
+
+pub fn pick_images(lang: Language, cx: &App) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
+    cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: true,
+        prompt: Some(tr(lang, "Select Images").into()),
+    })
+}
+
+pub fn pick_directory(lang: Language, cx: &App) -> oneshot::Receiver<Result<Option<Vec<PathBuf>>>> {
+    cx.prompt_for_paths(PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some(tr(lang, "Choose Notes Folder").into()),
+    })
+}
+
+pub fn save_file(default_name: &str, cx: &App) -> oneshot::Receiver<Result<Option<PathBuf>>> {
+    let base = dirs::document_dir().unwrap_or_else(|| PathBuf::from("."));
+    cx.prompt_for_new_path(&base, Some(default_name))
+}
+
+pub fn reveal_in_finder(path: &Path, cx: &App) {
+    cx.reveal_path(path);
+}
+
+pub fn open_in_default_app(path: &Path) {
+    let _ = open::that(path);
+}
+
+pub fn copy_image_file_to_clipboard(path: &Path) -> Result<()> {
+    let img = image::open(path).with_context(|| format!("decoding {}", path.display()))?;
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    let mut clipboard = arboard::Clipboard::new()?;
+    clipboard.set_image(arboard::ImageData {
+        width: w as usize,
+        height: h as usize,
+        bytes: std::borrow::Cow::Owned(rgba.into_raw()),
+    })?;
+    Ok(())
+}
+
+pub fn read_clipboard_image_png() -> Result<Option<Vec<u8>>> {
+    let Ok(mut clipboard) = arboard::Clipboard::new() else {
+        return Ok(None);
+    };
+    if let Ok(files) = clipboard.get().file_list() {
+        let images: Vec<PathBuf> = files
+            .into_iter()
+            .filter(|p| {
+                p.extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| {
+                        crate::store::IMAGE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str())
+                    })
+                    .unwrap_or(false)
+            })
+            .collect();
+        if let Some(first) = images.first() {
+            let bytes = std::fs::read(first)?;
+            return Ok(Some(bytes));
+        }
+    }
+    let Ok(img) = clipboard.get().image() else {
+        return Ok(None);
+    };
+    if img.width == 0 || img.height == 0 {
+        return Ok(None);
+    }
+    let mut buf = std::io::Cursor::new(Vec::new());
+    let rgba: image::RgbaImage =
+        image::ImageBuffer::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned())
+            .context("invalid clipboard image buffer")?;
+    rgba.write_to(&mut buf, image::ImageFormat::Png)?;
+    Ok(Some(buf.into_inner()))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HotkeyTrigger {
+    Toggle,
+    Create,
+    Search,
+}
+
+#[derive(Default)]
+pub struct GlobalHotkeys {
+    manager: Option<GlobalHotKeyManager>,
+    registered: Vec<HotKey>,
+    triggers: Arc<Mutex<HashMap<u32, HotkeyTrigger>>>,
+    init_error: Option<String>,
+}
+
+impl GlobalHotkeys {
+    pub fn new() -> Self {
+        let (manager, init_error) = match GlobalHotKeyManager::new() {
+            Ok(manager) => (Some(manager), None),
+            Err(err) => (None, Some(err.to_string())),
+        };
+        Self {
+            manager,
+            registered: Vec::new(),
+            triggers: Arc::new(Mutex::new(HashMap::new())),
+            init_error,
+        }
+    }
+
+    pub fn rebind(&mut self, toggle: &str, create: &str, search: &str) -> Vec<String> {
+        let mut warnings = Vec::new();
+        if let Some(err) = &self.init_error {
+            warnings.push(format!("Global hotkeys unavailable: {err}"));
+            return warnings;
+        }
+        let Some(manager) = &self.manager else {
+            return warnings;
+        };
+        for hk in self.registered.drain(..) {
+            let _ = manager.unregister(hk);
+        }
+        let mut triggers = self.triggers.lock().unwrap();
+        triggers.clear();
+        let specs = [
+            (HotkeyTrigger::Toggle, toggle),
+            (HotkeyTrigger::Create, create),
+            (HotkeyTrigger::Search, search),
+        ];
+        for (trigger, spec) in specs {
+            match parse_hotkey(spec) {
+                Ok(hk) => {
+                    if triggers.contains_key(&hk.id()) {
+                        warnings.push(format!("Duplicate hotkey {spec}"));
+                        continue;
+                    }
+                    match manager.register(hk) {
+                        Ok(()) => {
+                            triggers.insert(hk.id(), trigger);
+                            self.registered.push(hk);
+                        }
+                        Err(e) => warnings.push(format!("Failed to register {spec}: {e}")),
+                    }
+                }
+                Err(e) => warnings.push(format!("Invalid hotkey {spec}: {e}")),
+            }
+        }
+        warnings
+    }
+
+    pub fn spawn_listener(&self) -> Receiver<HotkeyTrigger> {
+        let (tx, rx) = channel();
+        let triggers = Arc::clone(&self.triggers);
+        std::thread::Builder::new()
+            .name("note-rs-hotkeys".into())
+            .spawn(move || {
+                let events = GlobalHotKeyEvent::receiver();
+                while let Ok(event) = events.recv() {
+                    if event.state != HotKeyState::Pressed {
+                        continue;
+                    }
+                    let trigger = triggers.lock().unwrap().get(&event.id).copied();
+                    if let Some(trigger) = trigger
+                        && tx.send(trigger).is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .ok();
+        rx
+    }
+}
+
+pub fn parse_hotkey(spec: &str) -> Result<HotKey> {
+    let mut mods = Modifiers::empty();
+    let mut key = None;
+    for raw in spec.split('+') {
+        let part = raw.trim().to_ascii_lowercase();
+        match part.as_str() {
+            "alt" | "option" | "opt" | "⌥" => mods |= Modifiers::ALT,
+            "shift" | "⇧" => mods |= Modifiers::SHIFT,
+            "cmd" | "command" | "super" | "meta" | "win" | "⌘" => mods |= Modifiers::META,
+            "ctrl" | "control" | "⌃" => mods |= Modifiers::CONTROL,
+            "space" => key = Some(Code::Space),
+            "a" => key = Some(Code::KeyA),
+            "b" => key = Some(Code::KeyB),
+            "c" => key = Some(Code::KeyC),
+            "d" => key = Some(Code::KeyD),
+            "e" => key = Some(Code::KeyE),
+            "f" => key = Some(Code::KeyF),
+            "g" => key = Some(Code::KeyG),
+            "h" => key = Some(Code::KeyH),
+            "i" => key = Some(Code::KeyI),
+            "j" => key = Some(Code::KeyJ),
+            "k" => key = Some(Code::KeyK),
+            "l" => key = Some(Code::KeyL),
+            "m" => key = Some(Code::KeyM),
+            "n" => key = Some(Code::KeyN),
+            "o" => key = Some(Code::KeyO),
+            "p" => key = Some(Code::KeyP),
+            "q" => key = Some(Code::KeyQ),
+            "r" => key = Some(Code::KeyR),
+            "s" => key = Some(Code::KeyS),
+            "t" => key = Some(Code::KeyT),
+            "u" => key = Some(Code::KeyU),
+            "v" => key = Some(Code::KeyV),
+            "w" => key = Some(Code::KeyW),
+            "x" => key = Some(Code::KeyX),
+            "y" => key = Some(Code::KeyY),
+            "z" => key = Some(Code::KeyZ),
+            "0" => key = Some(Code::Digit0),
+            "1" => key = Some(Code::Digit1),
+            "2" => key = Some(Code::Digit2),
+            "3" => key = Some(Code::Digit3),
+            "4" => key = Some(Code::Digit4),
+            "5" => key = Some(Code::Digit5),
+            "6" => key = Some(Code::Digit6),
+            "7" => key = Some(Code::Digit7),
+            "8" => key = Some(Code::Digit8),
+            "9" => key = Some(Code::Digit9),
+            "" => {}
+            _ => bail!("unknown key '{part}'"),
+        }
+    }
+    let code = key.context("hotkey needs a non-modifier key")?;
+    Ok(HotKey::new(Some(mods), code))
+}
+
+pub fn format_hotkey_display(spec: &str) -> String {
+    let sep = if cfg!(target_os = "macos") { " " } else { "+" };
+    spec.split('+')
+        .filter_map(|raw| {
+            let part = raw.trim().to_ascii_lowercase();
+            match part.as_str() {
+                "alt" | "option" | "opt" => Some(if cfg!(target_os = "macos") {
+                    "⌥".to_string()
+                } else {
+                    "Alt".to_string()
+                }),
+                "shift" => Some(if cfg!(target_os = "macos") {
+                    "⇧".to_string()
+                } else {
+                    "Shift".to_string()
+                }),
+                "cmd" | "command" | "super" | "meta" | "win" => {
+                    Some(if cfg!(target_os = "macos") {
+                        "⌘".to_string()
+                    } else {
+                        "Win".to_string()
+                    })
+                }
+                "ctrl" | "control" => Some(if cfg!(target_os = "macos") {
+                    "⌃".to_string()
+                } else {
+                    "Ctrl".to_string()
+                }),
+                "space" => Some("Space".to_string()),
+                "" => None,
+                other => Some(other.to_uppercase()),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(sep)
+}

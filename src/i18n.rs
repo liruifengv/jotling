@@ -1,4 +1,5 @@
 use chrono::{Datelike as _, Local, TimeZone as _, Utc};
+#[cfg(target_os = "macos")]
 use objc2_foundation::NSLocale;
 use serde::{Deserialize, Serialize};
 
@@ -26,6 +27,7 @@ impl Language {
         }
     }
 
+    #[cfg(target_os = "macos")]
     fn system() -> Self {
         let languages = NSLocale::preferredLanguages();
         for lang in languages.iter() {
@@ -38,6 +40,22 @@ impl Language {
             }
         }
         Self::En
+    }
+
+    #[cfg(target_os = "windows")]
+    fn system() -> Self {
+        match crate::platform::system_locale() {
+            Some(locale) if locale.to_ascii_lowercase().starts_with("zh") => Self::Zh,
+            _ => Self::En,
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    fn system() -> Self {
+        match std::env::var("LANG") {
+            Ok(lang) if lang.to_ascii_lowercase().starts_with("zh") => Self::Zh,
+            _ => Self::En,
+        }
     }
 }
 
@@ -275,6 +293,8 @@ fn zh(key: &'static str) -> &'static str {
         "Switch Appearance (System / Light / Dark)" => "切换外观（跟随系统 / 浅色 / 深色）",
         "Open Settings…" => "打开设置…",
         "Open Notes Folder in Finder" => "在访达中打开笔记文件夹",
+        "Open Notes Folder" => "打开笔记文件夹",
+        "Reveal in Explorer" => "在资源管理器中显示",
         "Quit note-rs" => "退出 note-rs",
         "No Actions Found" => "未找到匹配的操作",
         "Try searching for format, pin, export, or settings." => "试试搜索格式、置顶、导出或设置。",

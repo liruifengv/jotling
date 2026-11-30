@@ -4523,6 +4523,7 @@ dependencies = [
  "chrono",
  "dirs 6.0.0",
  "emojis",
+ "futures",
  "fuzzy-matcher",
  "global-hotkey",
  "gpui-kit",
@@ -4539,6 +4540,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
