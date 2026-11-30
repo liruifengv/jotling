@@ -900,7 +900,12 @@ fn store_reopen_discovers_external_markdown_and_keeps_pins(cx: &mut TestAppConte
 #[test]
 fn hotkey_parser_and_doc_info_edge_cases() {
     let hk = parse_hotkey("alt+n").expect("valid hotkey");
-    assert!(format_hotkey_display("alt+shift+n").contains('⌥'));
+    let alt_label = if cfg!(target_os = "macos") {
+        "⌥"
+    } else {
+        "Alt"
+    };
+    assert!(format_hotkey_display("alt+shift+n").contains(alt_label));
     assert!(parse_hotkey("alt+").is_err());
     assert!(parse_hotkey("alt+unknown").is_err());
     let _ = hk;
