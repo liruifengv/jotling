@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
+  <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a> | <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 A lightweight, always-on-top Markdown notes app for macOS and Windows, built with Rust and [GPUI](https://www.gpui.rs).
@@ -188,14 +188,14 @@ cargo run --example preview
 ### CI & Releases
 
 - **CI**: Pushes to `main` and pull requests run `cargo fmt --check` plus `cargo clippy --all-targets --locked -- -D warnings` and `cargo test --locked` on both macOS and Windows.
-- **Release**: Bump `version` in `Cargo.toml`, commit, and push a matching tag:
+- **Release**: Record notable changes under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) as you work. To cut a release, move them under a new `## [<version>] - YYYY-MM-DD` heading, bump `version` in `Cargo.toml`, commit, and push a matching tag:
 
   ```sh
-  git tag v0.1.0
-  git push origin v0.1.0
+  git tag v0.3.0
+  git push origin v0.3.0
   ```
 
-  The release workflow builds macOS `arm64`, `x86_64`, and `universal` `.dmg` installers plus a Windows `x86_64` `.zip`, generates `SHA256SUMS.txt`, and publishes a GitHub Release automatically. Tags with a prerelease suffix (e.g. `v0.2.0-beta.1`) are marked as prereleases.
+  The release workflow verifies that `CHANGELOG.md` has a matching section (for stable releases), builds macOS `arm64`, `x86_64`, and `universal` `.dmg` installers plus a Windows `x86_64` `.zip`, generates `SHA256SUMS.txt`, and publishes a GitHub Release using the changelog entry as release notes. Tags with a prerelease suffix (e.g. `v0.3.0-beta.1`) are marked as prereleases and fall back to the `Unreleased` section.
 
 ## Built With
 

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> | <strong>简体中文</strong>
+  <a href="README.md">English</a> | <strong>简体中文</strong> | <a href="CHANGELOG.md">更新日志</a>
 </p>
 
 一款轻量、始终置顶的 macOS / Windows Markdown 悬浮笔记应用，使用 Rust 与 [GPUI](https://www.gpui.rs) 构建。
@@ -188,14 +188,14 @@ cargo run --example preview
 ### CI 与发版
 
 - **CI**：推送到 `main` 或提交 PR 时，自动运行 `cargo fmt --check`，并在 macOS 和 Windows 双平台上运行 `cargo clippy --all-targets --locked -- -D warnings` 和 `cargo test --locked`。
-- **发版**：更新 `Cargo.toml` 中的 `version`，提交后推送同名标签：
+- **发版**：日常开发中将重要变更记录到 [CHANGELOG.md](CHANGELOG.md) 的 `## [Unreleased]` 下。发版时将其移动到新的 `## [<version>] - YYYY-MM-DD` 标题下，更新 `Cargo.toml` 中的 `version`，提交后推送同名标签：
 
   ```sh
-  git tag v0.1.0
-  git push origin v0.1.0
+  git tag v0.3.0
+  git push origin v0.3.0
   ```
 
-  发版流水线会自动构建 macOS `arm64`、`x86_64`、`universal` 三种 `.dmg` 安装包以及 Windows `x86_64` `.zip` 压缩包，生成 `SHA256SUMS.txt` 并发布 GitHub Release。带有预发布后缀的标签（如 `v0.2.0-beta.1`）会自动标记为预发布版本。
+  发版流水线会先校验 `CHANGELOG.md` 是否包含对应版本段落（正式版必需），随后自动构建 macOS `arm64`、`x86_64`、`universal` 三种 `.dmg` 安装包以及 Windows `x86_64` `.zip` 压缩包，生成 `SHA256SUMS.txt`，并提取该版本的更新记录作为 GitHub Release 说明。带有预发布后缀的标签（如 `v0.3.0-beta.1`）会自动标记为预发布版本，并读取 `Unreleased` 段落。
 
 ## 技术栈
 
