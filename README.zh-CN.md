@@ -185,18 +185,6 @@ cargo run --example preview
 # 输出：/tmp/jotling-previews/*.png（可通过 JOTLING_PREVIEW_DIR 自定义目录）
 ```
 
-### CI 与发版
-
-- **CI**：推送到 `main` 或提交 PR 时，自动运行 `cargo fmt --check`，并在 macOS 和 Windows 双平台上运行 `cargo clippy --all-targets --locked -- -D warnings` 和 `cargo test --locked`。
-- **发版**：日常开发中将重要变更记录到 [CHANGELOG.md](CHANGELOG.md) 的 `## [Unreleased]` 下。发版时将其移动到新的 `## [<version>] - YYYY-MM-DD` 标题下，更新 `Cargo.toml` 中的 `version`，提交后推送同名标签：
-
-  ```sh
-  git tag v0.3.0
-  git push origin v0.3.0
-  ```
-
-  发版流水线会先校验 `CHANGELOG.md` 是否包含对应版本段落（正式版必需），随后自动构建 macOS `arm64`、`x86_64`、`universal` 三种 `.dmg` 安装包以及 Windows `x86_64` `.zip` 压缩包，生成 `SHA256SUMS.txt`，并提取该版本的更新记录作为 GitHub Release 说明。带有预发布后缀的标签（如 `v0.3.0-beta.1`）会自动标记为预发布版本，并读取 `Unreleased` 段落。
-
 ## 技术栈
 
 - [GPUI](https://www.gpui.rs) — Zed 出品的 GPU 加速桌面 UI 框架
