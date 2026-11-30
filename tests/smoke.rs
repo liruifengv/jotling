@@ -4,9 +4,6 @@ use std::path::Path;
 use gpui_kit::{
     ClipboardItem, Entity, Focusable as _, TestAppContext, VisualTestContext, point, px,
 };
-use markdown_editor::{
-    BlockEditorState, BlockKind, BlockPosition, BlockSelection, MarkKind, MarkState,
-};
 use jotling::actions::register_keybindings;
 use jotling::i18n::{Language, LanguagePref, tr};
 use jotling::platform::{format_hotkey_display, parse_hotkey};
@@ -15,6 +12,9 @@ use jotling::ui::NotesWindow;
 use jotling::ui::command_palette::{ActionContext, build_actions, filter_actions};
 use jotling::ui::slash_emoji::Trigger;
 use jotling::ui::window::{NoteRef, Overlay};
+use markdown_editor::{
+    BlockEditorState, BlockKind, BlockPosition, BlockSelection, MarkKind, MarkState,
+};
 use tempfile::TempDir;
 
 fn boot(cx: &mut TestAppContext) -> (TempDir, Entity<NotesWindow>, &mut VisualTestContext) {
