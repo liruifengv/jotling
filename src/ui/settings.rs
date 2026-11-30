@@ -5,7 +5,7 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Sizable as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, Div, Entity, InteractiveElement as _, ParentElement as _, ScrollHandle,
+    App, Div, Entity, InteractiveElement as _, ParentElement as _, ScrollHandle, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
@@ -188,7 +188,10 @@ pub fn render_settings(
                 .child(toggle_row(
                     "set-esc-focus",
                     tr(lang, "Escape Key Loses Focus"),
-                    tr(lang, "Pressing Esc unfocuses the window instead of hiding it"),
+                    tr(
+                        lang,
+                        "Pressing Esc unfocuses the window instead of hiding it",
+                    ),
                     settings.escape_loses_focus,
                     p,
                     {
@@ -202,7 +205,10 @@ pub fn render_settings(
                 .child(toggle_row(
                     "set-format-bar",
                     tr(lang, "Show Format Bar"),
-                    tr(lang, "Display formatting controls at the bottom of the window"),
+                    tr(
+                        lang,
+                        "Display formatting controls at the bottom of the window",
+                    ),
                     settings.format_bar_visible,
                     p,
                     {
@@ -213,25 +219,6 @@ pub fn render_settings(
                     },
                 )),
         );
-
-    let option_btn = |id: &'static str, label: &'static str, active: bool, on_click: Box<dyn Fn(&mut Window, &mut App)>| {
-        let mut btn = div()
-            .id(id)
-            .px_3()
-            .py_1()
-            .rounded(px(5.))
-            .text_xs()
-            .font_medium()
-            .cursor_pointer()
-            .text_color(if active { p.text } else { p.muted })
-            .on_click(move |_, window, cx| on_click(window, cx));
-        if active {
-            btn = btn.bg(p.surface_active);
-        } else {
-            btn = btn.hover(|s| s.bg(p.surface_hover));
-        }
-        btn.child(label)
-    };
 
     body = body.child(section_label(tr(lang, "Appearance"), p)).child(
         v_flex()
@@ -256,50 +243,32 @@ pub fn render_settings(
                     .child(
                         h_flex()
                             .gap_1()
-                            .child(option_btn(
+                            .child(pref_button(
                                 "theme-system",
                                 tr(lang, "System"),
                                 settings.appearance == AppearancePref::System,
-                                Box::new({
-                                    let on_change = on_change.clone();
-                                    move |w, cx| {
-                                        on_change(
-                                            SettingsChange::Appearance(AppearancePref::System),
-                                            w,
-                                            cx,
-                                        )
-                                    }
-                                }),
+                                AppearancePref::System,
+                                p,
+                                on_change.clone(),
+                                SettingsChange::Appearance,
                             ))
-                            .child(option_btn(
+                            .child(pref_button(
                                 "theme-light",
                                 tr(lang, "Light"),
                                 settings.appearance == AppearancePref::Light,
-                                Box::new({
-                                    let on_change = on_change.clone();
-                                    move |w, cx| {
-                                        on_change(
-                                            SettingsChange::Appearance(AppearancePref::Light),
-                                            w,
-                                            cx,
-                                        )
-                                    }
-                                }),
+                                AppearancePref::Light,
+                                p,
+                                on_change.clone(),
+                                SettingsChange::Appearance,
                             ))
-                            .child(option_btn(
+                            .child(pref_button(
                                 "theme-dark",
                                 tr(lang, "Dark"),
                                 settings.appearance == AppearancePref::Dark,
-                                Box::new({
-                                    let on_change = on_change.clone();
-                                    move |w, cx| {
-                                        on_change(
-                                            SettingsChange::Appearance(AppearancePref::Dark),
-                                            w,
-                                            cx,
-                                        )
-                                    }
-                                }),
+                                AppearancePref::Dark,
+                                p,
+                                on_change.clone(),
+                                SettingsChange::Appearance,
                             )),
                     ),
             )
@@ -318,50 +287,32 @@ pub fn render_settings(
                     .child(
                         h_flex()
                             .gap_1()
-                            .child(option_btn(
+                            .child(pref_button(
                                 "lang-system",
                                 tr(lang, "System"),
                                 settings.language == LanguagePref::System,
-                                Box::new({
-                                    let on_change = on_change.clone();
-                                    move |w, cx| {
-                                        on_change(
-                                            SettingsChange::Language(LanguagePref::System),
-                                            w,
-                                            cx,
-                                        )
-                                    }
-                                }),
+                                LanguagePref::System,
+                                p,
+                                on_change.clone(),
+                                SettingsChange::Language,
                             ))
-                            .child(option_btn(
+                            .child(pref_button(
                                 "lang-english",
                                 "English",
                                 settings.language == LanguagePref::English,
-                                Box::new({
-                                    let on_change = on_change.clone();
-                                    move |w, cx| {
-                                        on_change(
-                                            SettingsChange::Language(LanguagePref::English),
-                                            w,
-                                            cx,
-                                        )
-                                    }
-                                }),
+                                LanguagePref::English,
+                                p,
+                                on_change.clone(),
+                                SettingsChange::Language,
                             ))
-                            .child(option_btn(
+                            .child(pref_button(
                                 "lang-chinese",
                                 "简体中文",
                                 settings.language == LanguagePref::Chinese,
-                                Box::new({
-                                    let on_change = on_change.clone();
-                                    move |w, cx| {
-                                        on_change(
-                                            SettingsChange::Language(LanguagePref::Chinese),
-                                            w,
-                                            cx,
-                                        )
-                                    }
-                                }),
+                                LanguagePref::Chinese,
+                                p,
+                                on_change.clone(),
+                                SettingsChange::Language,
                             )),
                     ),
             )
@@ -478,12 +429,10 @@ pub fn render_settings(
                             ),
                     ),
             )
-            .child(
-                div().text_xs().text_color(p.subtle).child(tr(
-                    lang,
-                    "Saved locally as plain .md files. Fully compatible with Obsidian.",
-                )),
-            ),
+            .child(div().text_xs().text_color(p.subtle).child(tr(
+                lang,
+                "Saved locally as plain .md files. Fully compatible with Obsidian.",
+            ))),
     );
 
     body = body
@@ -562,6 +511,34 @@ pub fn render_settings(
         .child(footer)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn pref_button<T: Copy + 'static>(
+    id: &'static str,
+    label: &'static str,
+    active: bool,
+    value: T,
+    p: &Palette,
+    on_change: SettingsCallback,
+    to_change: impl Fn(T) -> SettingsChange + 'static,
+) -> Stateful<Div> {
+    let mut btn = div()
+        .id(id)
+        .px_3()
+        .py_1()
+        .rounded(px(5.))
+        .text_xs()
+        .font_medium()
+        .cursor_pointer()
+        .text_color(if active { p.text } else { p.muted })
+        .on_click(move |_, window, cx| on_change(to_change(value), window, cx));
+    if active {
+        btn = btn.bg(p.surface_active);
+    } else {
+        btn = btn.hover(|s| s.bg(p.surface_hover));
+    }
+    btn.child(label)
+}
+
 fn label_block(title: &str, desc: &str, p: &Palette) -> Div {
     v_flex()
         .min_w_0()
@@ -622,16 +599,11 @@ fn hotkey_row(
                         .text_color(p.text)
                         .child(label.to_string()),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(p.subtle)
-                        .child(trf!(
-                            lang,
-                            format!("Current: {display}"),
-                            format!("当前：{display}")
-                        )),
-                ),
+                .child(div().text_xs().text_color(p.subtle).child(trf!(
+                    lang,
+                    format!("Current: {display}"),
+                    format!("当前：{display}")
+                ))),
         )
         .child(div().w(px(160.)).child(Input::new(input).small()))
 }

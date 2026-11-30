@@ -11,8 +11,8 @@ use note_rs::actions::register_keybindings;
 use note_rs::i18n::{Language, LanguagePref, tr};
 use note_rs::platform::{format_hotkey_display, parse_hotkey};
 use note_rs::store::{NoteStore, Settings, extract_doc_info};
-use note_rs::ui::command_palette::{ActionContext, build_actions, filter_actions};
 use note_rs::ui::NotesWindow;
+use note_rs::ui::command_palette::{ActionContext, build_actions, filter_actions};
 use note_rs::ui::slash_emoji::Trigger;
 use note_rs::ui::window::{NoteRef, Overlay};
 use tempfile::TempDir;
@@ -308,7 +308,10 @@ fn chinese_language_bilingual_search_and_slash(cx: &mut TestAppContext) {
     settle(cx);
     type_text("/标题", cx);
     let count = view.read_with(cx, |this, _| {
-        let p = this.inline_popup.as_ref().expect("chinese slash popup open");
+        let p = this
+            .inline_popup
+            .as_ref()
+            .expect("chinese slash popup open");
         assert_eq!(p.query, "标题");
         p.match_count()
     });
@@ -556,7 +559,12 @@ fn trash_permanent_delete_and_empty_trash_switch_to_valid_note(cx: &mut TestAppC
     type_text("Delete Permanently", cx);
     cx.simulate_keystrokes("enter");
     settle(cx);
-    assert!(!dir.path().join("trash").join(format!("{trash_a}.md")).exists());
+    assert!(
+        !dir.path()
+            .join("trash")
+            .join(format!("{trash_a}.md"))
+            .exists()
+    );
     view.read_with(cx, |this, _| {
         assert!(!this.current.trash);
         assert_ne!(this.current.id, trash_a);
@@ -587,8 +595,18 @@ fn trash_permanent_delete_and_empty_trash_switch_to_valid_note(cx: &mut TestAppC
     type_text("Empty Recently Deleted", cx);
     cx.simulate_keystrokes("enter");
     settle(cx);
-    assert!(!dir.path().join("trash").join(format!("{trash_b}.md")).exists());
-    assert!(!dir.path().join("trash").join(format!("{trash_c}.md")).exists());
+    assert!(
+        !dir.path()
+            .join("trash")
+            .join(format!("{trash_b}.md"))
+            .exists()
+    );
+    assert!(
+        !dir.path()
+            .join("trash")
+            .join(format!("{trash_c}.md"))
+            .exists()
+    );
     view.read_with(cx, |this, cx| {
         assert!(this.store.meta.trash.is_empty());
         assert!(!this.current.trash);
@@ -602,7 +620,9 @@ fn scroll_positions_remembered_per_note_and_settings(cx: &mut TestAppContext) {
     let long_doc = |title: &str| {
         let mut s = format!("# {title}\n\n");
         for i in 0..50 {
-            s.push_str(&format!("Paragraph {i} with some content to make the note tall.\n\n"));
+            s.push_str(&format!(
+                "Paragraph {i} with some content to make the note tall.\n\n"
+            ));
         }
         s
     };
@@ -621,7 +641,10 @@ fn scroll_positions_remembered_per_note_and_settings(cx: &mut TestAppContext) {
     let offset_a = view.read_with(cx, |this, cx| {
         this.editor.read(cx).scroll_handle().unwrap().offset().y
     });
-    assert!(offset_a < px(-100.), "note A scrolled down, got {offset_a:?}");
+    assert!(
+        offset_a < px(-100.),
+        "note A scrolled down, got {offset_a:?}"
+    );
 
     cx.simulate_keystrokes("cmd-n");
     settle(cx);
@@ -650,7 +673,10 @@ fn scroll_positions_remembered_per_note_and_settings(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("cmd-[");
     settle(cx);
-    assert_eq!(view.read_with(cx, |this, _| this.current.id.clone()), note_a);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.current.id.clone()),
+        note_a
+    );
     assert_eq!(
         view.read_with(cx, |this, cx| {
             this.editor.read(cx).scroll_handle().unwrap().offset().y
@@ -661,7 +687,10 @@ fn scroll_positions_remembered_per_note_and_settings(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("cmd-]");
     settle(cx);
-    assert_eq!(view.read_with(cx, |this, _| this.current.id.clone()), note_b);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.current.id.clone()),
+        note_b
+    );
     assert_eq!(
         view.read_with(cx, |this, cx| {
             this.editor.read(cx).scroll_handle().unwrap().offset().y

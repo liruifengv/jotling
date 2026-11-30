@@ -153,8 +153,8 @@ impl NotesWindow {
         let browse_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder(tr(lang, "Search notes by title or content…"))
         });
-        let action_input = cx
-            .new(|cx| InputState::new(window, cx).placeholder(tr(lang, "Search actions…")));
+        let action_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr(lang, "Search actions…")));
         let link_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("https://example.com"));
         let hotkey_toggle_input = cx.new(|cx| InputState::new(window, cx).placeholder("alt+space"));
@@ -1433,7 +1433,12 @@ impl NotesWindow {
                 self.run_modal(
                     window,
                     cx,
-                    move || save_file(&format!("{}.md", sanitize_filename(&title)), &["md", "markdown"]),
+                    move || {
+                        save_file(
+                            &format!("{}.md", sanitize_filename(&title)),
+                            &["md", "markdown"],
+                        )
+                    },
                     |this, path, window, cx| {
                         if let Some(path) = path {
                             match std::fs::write(&path, md) {
@@ -1500,7 +1505,11 @@ impl NotesWindow {
                 self.save_current_note(cx);
                 if let Err(e) = self.store.delete_note(&self.current.id) {
                     self.set_status(
-                        trf!(self.lang, format!("Delete failed: {e}"), format!("删除失败：{e}")),
+                        trf!(
+                            self.lang,
+                            format!("Delete failed: {e}"),
+                            format!("删除失败：{e}")
+                        ),
                         cx,
                     );
                 } else if let Some(next) = self.store.meta.current_note_id.clone() {
@@ -1758,7 +1767,11 @@ impl NotesWindow {
                     match copy_image_file_to_clipboard(&path) {
                         Ok(()) => self.set_status(tr(self.lang, "Image copied to clipboard"), cx),
                         Err(e) => self.set_status(
-                            trf!(self.lang, format!("Copy failed: {e}"), format!("复制失败：{e}")),
+                            trf!(
+                                self.lang,
+                                format!("Copy failed: {e}"),
+                                format!("复制失败：{e}")
+                            ),
                             cx,
                         ),
                     }
@@ -2167,25 +2180,17 @@ impl NotesWindow {
         } else if let Some(url) = &self.hovered_url {
             left = left
                 .child(icon(IconName::ExternalLink, p.accent).size_3p5())
-                .child(
-                    div()
-                        .truncate()
-                        .text_xs()
-                        .text_color(p.accent)
-                        .child(trf!(
-                            self.lang,
-                            format!("{url}  (⌘-click to open)"),
-                            format!("{url}  (按住 ⌘ 点击打开)")
-                        )),
-                );
-        } else {
-            left = left.child(
-                div().text_xs().text_color(p.subtle).child(trf!(
+                .child(div().truncate().text_xs().text_color(p.accent).child(trf!(
                     self.lang,
-                    format!("{words} words · {chars} characters"),
-                    format!("{words} 词 · {chars} 字")
-                )),
-            );
+                    format!("{url}  (⌘-click to open)"),
+                    format!("{url}  (按住 ⌘ 点击打开)")
+                )));
+        } else {
+            left = left.child(div().text_xs().text_color(p.subtle).child(trf!(
+                self.lang,
+                format!("{words} words · {chars} characters"),
+                format!("{words} 词 · {chars} 字")
+            )));
         }
 
         let zoom = self.store.meta.settings.zoom_percent;

@@ -79,7 +79,11 @@ pub fn relative_time(lang: Language, ts: i64, deleted: bool) -> String {
     let now = Utc::now().timestamp();
     let diff = (now - ts).max(0);
     if diff < 45 {
-        return if deleted { "刚刚删除".into() } else { "刚刚".into() };
+        return if deleted {
+            "刚刚删除".into()
+        } else {
+            "刚刚".into()
+        };
     }
     if diff < 3600 {
         let m = diff / 60;
@@ -104,7 +108,11 @@ pub fn relative_time(lang: Language, ts: i64, deleted: bool) -> String {
     }
     let days = (today - date).num_days();
     if days == 1 {
-        return if deleted { "昨天删除".into() } else { "昨天".into() };
+        return if deleted {
+            "昨天删除".into()
+        } else {
+            "昨天".into()
+        };
     }
     if days < 7 {
         return if deleted {
@@ -115,10 +123,18 @@ pub fn relative_time(lang: Language, ts: i64, deleted: bool) -> String {
     }
     let md = format!("{}月{}日", date.month(), date.day());
     if date.year() == today.year() {
-        if deleted { format!("删除于 {md}") } else { md }
+        if deleted {
+            format!("删除于 {md}")
+        } else {
+            md
+        }
     } else {
         let ymd = format!("{}年{}", date.year(), md);
-        if deleted { format!("删除于 {ymd}") } else { ymd }
+        if deleted {
+            format!("删除于 {ymd}")
+        } else {
+            ymd
+        }
     }
 }
 
@@ -138,7 +154,9 @@ fn zh(key: &'static str) -> &'static str {
         "Show Toggle Button in Menu Bar" => "在菜单栏显示切换按钮",
         "Quickly show or hide Notes from the macOS menu bar" => "从 macOS 菜单栏快速显示或隐藏笔记",
         "Escape Key Loses Focus" => "Esc 键取消焦点",
-        "Pressing Esc unfocuses the window instead of hiding it" => "按 Esc 取消窗口焦点，而不是隐藏窗口",
+        "Pressing Esc unfocuses the window instead of hiding it" => {
+            "按 Esc 取消窗口焦点，而不是隐藏窗口"
+        }
         "Show Format Bar" => "显示格式栏",
         "Display formatting controls at the bottom of the window" => "在窗口底部显示格式化工具栏",
         "Appearance" => "外观",

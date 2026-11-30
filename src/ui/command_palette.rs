@@ -556,6 +556,7 @@ pub fn filter_actions<'a>(items: &'a [ActionItem], query: &str) -> Vec<&'a Actio
     scored.into_iter().map(|(_, item)| item).collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_action_panel(
     input: &Entity<InputState>,
     actions: &[&ActionItem],

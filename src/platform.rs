@@ -14,8 +14,7 @@ use objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSApplication, NSApplicationActivationPolicy,
     NSColor, NSEventModifierFlags, NSFloatingWindowLevel, NSImage, NSMenu, NSMenuItem,
     NSModalResponseOK, NSNormalWindowLevel, NSOpenPanel, NSSavePanel, NSStatusBar, NSStatusItem,
-    NSView, NSWindow,
-    NSWindowCollectionBehavior, NSWorkspace,
+    NSView, NSWindow, NSWindowCollectionBehavior, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSSize, NSString};
 use raw_window_handle::RawWindowHandle;
@@ -159,7 +158,11 @@ impl MenuBarController {
             NSEventModifierFlags::empty(),
         );
         menu.addItem(&NSMenuItem::separatorItem(mtm));
-        add_item(MenuCommand::OpenSettings, ",", NSEventModifierFlags::Command);
+        add_item(
+            MenuCommand::OpenSettings,
+            ",",
+            NSEventModifierFlags::Command,
+        );
         add_item(MenuCommand::OpenFolder, "", NSEventModifierFlags::empty());
         menu.addItem(&NSMenuItem::separatorItem(mtm));
         add_item(MenuCommand::Quit, "q", NSEventModifierFlags::Command);

@@ -241,10 +241,11 @@ pub fn render_browse(
             }
         });
 
-    let mut footer_right = h_flex()
-        .gap_3()
-        .items_center()
-        .child(footer_hint(tr(lang, "Open Note"), &["↵"], p));
+    let mut footer_right =
+        h_flex()
+            .gap_3()
+            .items_center()
+            .child(footer_hint(tr(lang, "Open Note"), &["↵"], p));
     if !notes.is_empty() {
         if in_trash {
             footer_right = footer_right
