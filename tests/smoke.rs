@@ -764,6 +764,236 @@ fn scroll_positions_remembered_per_note_and_settings(cx: &mut TestAppContext) {
     assert!(reopened.meta.settings.settings_scroll_y > 0.0);
 }
 
+fn settle_frames(cx: &mut VisualTestContext, frames: usize) {
+    for _ in 0..frames {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(16));
+        settle(cx);
+    }
+}
+
+#[gpui_kit::test]
+fn scroll_position_restored_on_toolbar_nav_and_browse(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = boot(cx);
+    cx.simulate_resize(gpui_kit::size(px(430.), px(700.)));
+    settle(cx);
+
+    let note_a = view.read_with(cx, |this, _| this.current.id.clone());
+    view.update_in(cx, |this, window, cx| {
+        let mut doc = String::from("# Long Note A\n\n");
+        for i in 0..220 {
+            doc.push_str(&format!(
+                "Paragraph {i} with lots of wrapping content so every block is much taller than the cull estimate in the narrow floating window.\n\n"
+            ));
+        }
+        this.editor.update(cx, |e, cx| {
+            let _ = e.set_source(&doc, cx);
+        });
+        this.focus_editor(window, cx);
+    });
+    settle_frames(cx, 2);
+    for _ in 0..5 {
+        scroll_down(cx, 2000.);
+        settle_frames(cx, 2);
+    }
+    let offset_a = view.read_with(cx, |this, cx| {
+        this.editor.read(cx).scroll_handle().unwrap().offset().y
+    });
+    assert!(
+        offset_a < px(-5000.),
+        "scrolled deep into A, got {offset_a:?}"
+    );
+
+    press_keys(cx, "cmd-n");
+    settle_frames(cx, 2);
+    let note_b = view.read_with(cx, |this, _| this.current.id.clone());
+    view.update_in(cx, |this, window, cx| {
+        let mut doc = String::from("# Note B\n\n");
+        for i in 0..60 {
+            doc.push_str(&format!(
+                "Note B paragraph {i} with enough text to wrap in the window.\n\n"
+            ));
+        }
+        this.editor.update(cx, |e, cx| {
+            let _ = e.set_source(&doc, cx);
+        });
+        this.focus_editor(window, cx);
+    });
+    settle_frames(cx, 2);
+    scroll_down(cx, 900.);
+    settle_frames(cx, 2);
+    let offset_b = view.read_with(cx, |this, cx| {
+        this.editor.read(cx).scroll_handle().unwrap().offset().y
+    });
+    assert!(offset_b < px(-500.), "scrolled into B, got {offset_b:?}");
+
+    cx.simulate_click(point(px(22.), px(21.)), Default::default());
+    settle_frames(cx, 20);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.current.id.clone()),
+        note_a,
+        "toolbar back button returns to note A"
+    );
+    assert_eq!(
+        view.read_with(cx, |this, cx| this
+            .editor
+            .read(cx)
+            .scroll_handle()
+            .unwrap()
+            .offset()
+            .y),
+        offset_a,
+        "note A scroll restored after toolbar back click"
+    );
+
+    cx.simulate_click(point(px(46.), px(21.)), Default::default());
+    settle_frames(cx, 20);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.current.id.clone()),
+        note_b,
+        "toolbar forward button returns to note B"
+    );
+    assert_eq!(
+        view.read_with(cx, |this, cx| this
+            .editor
+            .read(cx)
+            .scroll_handle()
+            .unwrap()
+            .offset()
+            .y),
+        offset_b,
+        "note B scroll restored after toolbar forward click"
+    );
+
+    press_keys(cx, "cmd-p");
+    settle_frames(cx, 2);
+    type_text("Long Note A", cx);
+    settle_frames(cx, 2);
+    cx.simulate_click(point(px(200.), px(120.)), Default::default());
+    settle_frames(cx, 20);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.current.id.clone()),
+        note_a,
+        "clicked note A row in browse list"
+    );
+    assert_eq!(
+        view.read_with(cx, |this, cx| this
+            .editor
+            .read(cx)
+            .scroll_handle()
+            .unwrap()
+            .offset()
+            .y),
+        offset_a,
+        "note A scroll restored after mouse click in browse list"
+    );
+}
+
+#[gpui_kit::test]
+fn scroll_position_restored_with_empty_height_cache(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        markdown_editor::init(cx);
+        register_keybindings(cx);
+    });
+    let dir = TempDir::new().unwrap();
+    let mut store = NoteStore::open(dir.path().to_path_buf()).unwrap();
+    let mut todo_md = String::from("## TODO\n\n");
+    for day in 1..=35 {
+        todo_md.push_str(&format!("## 11{day:02}\n\n"));
+        for item in 1..=5 {
+            todo_md.push_str(&format!(
+                "- task item {item} for day {day} with some detail\n"
+            ));
+            todo_md.push_str("  - nested subtask detail\n");
+        }
+        todo_md.push('\n');
+    }
+    let note_a = store
+        .create_protocol_note(&todo_md, None, None, false)
+        .unwrap()
+        .0;
+    let note_b = store
+        .create_protocol_note("# Short Note\n\nhello\n", None, None, false)
+        .unwrap()
+        .0;
+
+    {
+        let (view, cx) = cx.add_window_view({
+            let store = NoteStore::open(dir.path().to_path_buf()).unwrap();
+            move |window, cx| NotesWindow::new(store, false, window, cx)
+        });
+        cx.simulate_resize(gpui_kit::size(px(430.), px(700.)));
+        settle(cx);
+        view.update_in(cx, |this, window, cx| {
+            this.switch_to(
+                NoteRef {
+                    id: note_a.clone(),
+                    trash: false,
+                },
+                true,
+                window,
+                cx,
+            );
+        });
+        settle_frames(cx, 20);
+        for _ in 0..6 {
+            scroll_down(cx, 1500.);
+            settle_frames(cx, 2);
+        }
+        let bottom = view.read_with(cx, |this, cx| {
+            this.editor.read(cx).scroll_handle().unwrap().offset().y
+        });
+        assert!(bottom < px(-2500.), "scrolled near bottom of todo note");
+        view.update_in(cx, |this, window, cx| {
+            this.switch_to(
+                NoteRef {
+                    id: note_b.clone(),
+                    trash: false,
+                },
+                true,
+                window,
+                cx,
+            );
+            this.save_current_note(cx);
+            this.store.flush().unwrap();
+        });
+    }
+
+    let (view2, cx) = cx.add_window_view({
+        let mut store = NoteStore::open(dir.path().to_path_buf()).unwrap();
+        store.meta.current_note_id = Some(note_b.clone());
+        move |window, cx| NotesWindow::new(store, false, window, cx)
+    });
+    cx.simulate_resize(gpui_kit::size(px(430.), px(700.)));
+    settle_frames(cx, 2);
+    let expected_a = view2.read_with(cx, |this, _| this.store.scroll_y(&note_a, false));
+    assert!(expected_a > 2500.0);
+    view2.update_in(cx, |this, window, cx| {
+        this.switch_to(
+            NoteRef {
+                id: note_a.clone(),
+                trash: false,
+            },
+            true,
+            window,
+            cx,
+        );
+    });
+    settle_frames(cx, 20);
+    assert_eq!(
+        view2.read_with(cx, |this, cx| this
+            .editor
+            .read(cx)
+            .scroll_handle()
+            .unwrap()
+            .offset()
+            .y),
+        px(-expected_a),
+        "restores deep scroll position when block height cache is empty"
+    );
+}
+
 #[gpui_kit::test]
 fn zoom_shortcuts_and_format_bar_setting(cx: &mut TestAppContext) {
     let (_dir, view, cx) = boot(cx);

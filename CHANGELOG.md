@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Preserve each note's exact scroll position when navigating with the toolbar back/forward buttons, opening from the browse list, or showing the window, even when off-screen block heights have not been measured yet (previously clamped to a smaller offset).
+- Prevent toolbar button clicks from also starting a window drag.
+
 ## [0.2.0] - 2026-11-30
 
 ### Changed

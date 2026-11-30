@@ -117,6 +117,8 @@ pub struct NotesWindow {
     hotkey_rx: Option<Receiver<HotkeyTrigger>>,
     ipc_rx: Option<Receiver<GuiRequest>>,
     url_queue: Option<Arc<Mutex<Vec<String>>>>,
+    scroll_restore_seq: u64,
+    pending_scroll_restore: Option<(u64, String, f32)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -144,8 +146,9 @@ impl NotesWindow {
         configure_notes_window(window, settings.always_on_top);
 
         let root_focus = cx.focus_handle();
+        let initial_scroll_y = store.scroll_y(&initial_id, false);
         let scroll = ScrollHandle::new();
-        scroll.set_offset(point(px(0.), px(-store.scroll_y(&initial_id, false))));
+        scroll.set_offset(point(px(0.), px(-initial_scroll_y)));
         let settings_scroll = ScrollHandle::new();
         settings_scroll.set_offset(point(px(0.), px(-settings.settings_scroll_y)));
         let editor = cx.new(|cx| {
@@ -244,11 +247,11 @@ impl NotesWindow {
         }
 
         let initial_ref = NoteRef {
-            id: initial_id,
+            id: initial_id.clone(),
             trash: false,
         };
 
-        Self {
+        let mut view = Self {
             store,
             editor,
             current: initial_ref.clone(),
@@ -284,8 +287,12 @@ impl NotesWindow {
             hotkey_rx,
             ipc_rx: None,
             url_queue: None,
+            scroll_restore_seq: 0,
+            pending_scroll_restore: None,
             _subscriptions: subscriptions,
-        }
+        };
+        view.restore_note_scroll(&initial_id, initial_scroll_y, window, cx);
+        view
     }
 
     pub fn attach_protocol(
@@ -422,6 +429,7 @@ impl NotesWindow {
             return;
         };
         let offset = self.scroll.offset();
+        self.pending_scroll_restore = None;
         self.last_saved_source = md.clone();
         self.editor.update(cx, |e, cx| {
             let _ = e.set_source(&md, cx);
@@ -431,6 +439,71 @@ impl NotesWindow {
         });
         self.scroll.set_offset(offset);
         cx.notify();
+    }
+
+    fn restore_note_scroll(
+        &mut self,
+        note_id: &str,
+        scroll_y: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.scroll_restore_seq += 1;
+        let seq = self.scroll_restore_seq;
+        self.scroll.set_offset(point(px(0.), px(-scroll_y)));
+        if scroll_y <= 0.0 {
+            self.pending_scroll_restore = None;
+            return;
+        }
+        self.pending_scroll_restore = Some((seq, note_id.to_string(), scroll_y));
+        let window_handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            for _ in 0..20 {
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+                let keep_going = window_handle
+                    .update(cx, |_, window, cx| {
+                        this.update(cx, |this, cx| {
+                            let matches = this
+                                .pending_scroll_restore
+                                .as_ref()
+                                .is_some_and(|(s, id, _)| *s == seq && id == &this.current.id);
+                            if !matches {
+                                return false;
+                            }
+                            let current_y: f32 = (-this.scroll.offset().y).max(px(0.)).into();
+                            if (current_y - scroll_y).abs() <= 1.0 {
+                                this.pending_scroll_restore = None;
+                                return false;
+                            }
+                            this.scroll.set_offset(point(px(0.), px(-scroll_y)));
+                            window.refresh();
+                            cx.notify();
+                            true
+                        })
+                        .unwrap_or(false)
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    return;
+                }
+            }
+            let _ = window_handle.update(cx, |_, _, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    if this
+                        .pending_scroll_restore
+                        .as_ref()
+                        .is_some_and(|(s, ..)| *s == seq)
+                    {
+                        this.pending_scroll_restore = None;
+                        this.save_current_note(cx);
+                        let _ = this.store.flush();
+                    }
+                });
+            });
+        })
+        .detach();
     }
 
     pub fn handle_wire_request(
@@ -541,12 +614,16 @@ impl NotesWindow {
         self.window_visible = true;
         set_accessory_mode(true);
         set_window_shown(window, true);
+        let id = self.current.id.clone();
+        let scroll_y = self.store.scroll_y(&id, self.current.trash);
+        self.restore_note_scroll(&id, scroll_y, window, cx);
         self.focus_editor(window, cx);
         cx.notify();
     }
 
     pub fn hide_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.save_current_note(cx);
+        self.pending_scroll_restore = None;
         let _ = self.store.flush();
         self.overlay = Overlay::None;
         self.inline_popup = None;
@@ -851,7 +928,10 @@ impl NotesWindow {
     }
 
     fn save_scroll_positions(&mut self) {
-        let note_y: f32 = (-self.scroll.offset().y).max(px(0.)).into();
+        let note_y: f32 = match &self.pending_scroll_restore {
+            Some((_, id, target_y)) if id == &self.current.id => *target_y,
+            _ => (-self.scroll.offset().y).max(px(0.)).into(),
+        };
         self.store
             .set_scroll_y(&self.current.id, self.current.trash, note_y);
         self.store.meta.settings.settings_scroll_y =
@@ -934,13 +1014,13 @@ impl NotesWindow {
         self.pending_link = None;
         self.hovered_url = None;
         let scroll_y = self.store.scroll_y(&target.id, target.trash);
-        self.scroll.set_offset(point(px(0.), px(-scroll_y)));
 
         self.editor.update(cx, |e, cx| {
             e.set_readonly(target.trash, cx);
             let _ = e.set_source(&md, cx);
             e.focus(window, cx);
         });
+        self.restore_note_scroll(&target.id, scroll_y, window, cx);
 
         if record_history && self.history.get(self.history_ix) != Some(&target) {
             self.history.truncate(self.history_ix + 1);
@@ -2128,7 +2208,7 @@ impl NotesWindow {
             .border_b_1()
             .border_color(p.border)
             .on_mouse_down(MouseButton::Left, |event, window, _| {
-                if event.click_count >= 1 {
+                if !window.default_prevented() && event.click_count >= 1 {
                     window.start_window_move();
                 }
             })
@@ -2485,6 +2565,9 @@ impl NotesWindow {
             .w_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
+            .on_scroll(cx.listener(|this, _, _, _| {
+                this.pending_scroll_restore = None;
+            }))
             .text_size(px(base_font))
             .can_drop(|value, _, _| value.downcast_ref::<ExternalPaths>().is_some())
             .on_drop(cx.listener(|this, paths: &ExternalPaths, w, cx| {
