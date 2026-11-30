@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-01
+
 ### Added
 
 - **Update check & notifications**: Automatically checks GitHub Releases in the background (at most once every 24 hours, configurable in Settings) without stealing focus, plus a manual **Check for Updates…** action in Settings and the menu bar / system tray. Stable releases only; opens the release page in your browser to download.
@@ -66,7 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Local-first plain `.md` storage compatible with Obsidian and VS Code.
 - GitHub Actions CI and automated macOS release workflow.
 
-[Unreleased]: https://github.com/liruifengv/jotling/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/liruifengv/jotling/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/liruifengv/jotling/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/liruifengv/jotling/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/liruifengv/jotling/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/liruifengv/jotling/compare/v0.1.0...v0.1.1
