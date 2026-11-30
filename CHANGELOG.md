@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-30
+
 ### Fixed
 
 - Preserve each note's exact scroll position when navigating with the toolbar back/forward buttons, opening from the browse list, or showing the window, even when off-screen block heights have not been measured yet (previously clamped to a smaller offset).
@@ -60,7 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Local-first plain `.md` storage compatible with Obsidian and VS Code.
 - GitHub Actions CI and automated macOS release workflow.
 
-[Unreleased]: https://github.com/liruifengv/jotling/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/liruifengv/jotling/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/liruifengv/jotling/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/liruifengv/jotling/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/liruifengv/jotling/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/liruifengv/jotling/releases/tag/v0.1.0
