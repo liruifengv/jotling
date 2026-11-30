@@ -10,8 +10,6 @@
 
 A lightweight, always-on-top Markdown notes app for macOS and Windows, built with Rust and [GPUI](https://www.gpui.rs).
 
-*Jotling (jot + -ling): a tiny thought, jotted down before it slips away.*
-
 Capture thoughts, meeting notes, and todos in a compact floating window that stays above your workspace and is always one global hotkey away. Notes are saved locally as plain `.md` files, so they work seamlessly with Obsidian, VS Code, or any text editor.
 
 ## Download

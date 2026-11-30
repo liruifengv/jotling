@@ -10,8 +10,6 @@
 
 一款轻量、始终置顶的 macOS / Windows Markdown 悬浮笔记应用，使用 Rust 与 [GPUI](https://www.gpui.rs) 构建。
 
-*Jotling（jot 匆匆记下 + -ling 微小之物）：在念头溜走之前，随手把它记下来。*
-
 用一个紧凑的悬浮窗口随时记录灵感、会议纪要和待办事项，一键全局唤起。笔记以纯 `.md` 文件保存在本地，可与 Obsidian、VS Code 或任意文本编辑器无缝配合使用。
 
 ## 下载
