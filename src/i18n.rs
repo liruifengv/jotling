@@ -168,6 +168,21 @@ fn zh(key: &'static str) -> &'static str {
         "No text selection detected" => "未检测到选中文本",
         "Accessibility permission required" => "需要辅助功能权限",
         "Clipboard unavailable" => "剪贴板不可用",
+        "Selection Capture" => "选区捕获",
+        "Double-tap Left Shift to Capture" => "双击左 Shift 捕获",
+        "Capture selected text by quickly pressing Left Shift twice" => {
+            "快速连按两次左 Shift 捕获当前选中的文本"
+        }
+        "Accessibility Access" => "辅助功能权限",
+        "Granted — selection capture is ready" => "已授权，可以捕获选中文本",
+        "Required to read selected text and detect double-Shift" => {
+            "读取其他应用选中文本和检测双击 Shift 需要此权限"
+        }
+        "Open System Settings" => "打开系统设置",
+        "Grant Accessibility access in System Settings to enable double-Shift capture" => {
+            "请在系统设置中授予辅助功能权限后再开启双击 Shift 捕获"
+        }
+        "Failed to start double-Shift listener" => "启动双击 Shift 监听失败",
         "Save Hotkeys" => "保存快捷键",
         "Notes Window" => "笔记窗口",
         "Always on Top" => "窗口置顶",

@@ -31,6 +31,8 @@ pub enum SettingsChange {
         search: String,
         capture: String,
     },
+    DoubleShiftCapture(bool),
+    OpenAccessibilitySettings,
     ChooseFolder,
     OpenFolder,
     OpenTrash,
@@ -48,6 +50,7 @@ pub fn render_settings(
     create_input: &Entity<InputState>,
     search_input: &Entity<InputState>,
     capture_input: &Entity<InputState>,
+    accessibility_trusted: bool,
     folder_display: &str,
     trash_count: usize,
     available_update: Option<&str>,
@@ -163,6 +166,69 @@ pub fn render_settings(
                     ),
                 ),
         );
+
+    let mut capture_card = v_flex()
+        .w_full()
+        .rounded(px(8.))
+        .bg(p.surface)
+        .border_1()
+        .border_color(p.border)
+        .px_3()
+        .py_1()
+        .child(toggle_row(
+            "set-double-shift-capture",
+            tr(lang, "Double-tap Left Shift to Capture"),
+            tr(
+                lang,
+                "Capture selected text by quickly pressing Left Shift twice",
+            ),
+            settings.double_shift_capture,
+            p,
+            {
+                let on_change = on_change.clone();
+                move |checked, window, cx| {
+                    on_change(SettingsChange::DoubleShiftCapture(checked), window, cx)
+                }
+            },
+        ));
+    if cfg!(target_os = "macos") {
+        capture_card = capture_card.child(div().h(px(1.)).bg(p.border)).child(
+            h_flex()
+                .w_full()
+                .py_2()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .child(label_block(
+                    tr(lang, "Accessibility Access"),
+                    if accessibility_trusted {
+                        tr(lang, "Granted — selection capture is ready")
+                    } else {
+                        tr(
+                            lang,
+                            "Required to read selected text and detect double-Shift",
+                        )
+                    },
+                    p,
+                ))
+                .child(
+                    Button::new("settings-open-accessibility")
+                        .outline()
+                        .compact()
+                        .small()
+                        .label(tr(lang, "Open System Settings"))
+                        .on_click({
+                            let on_change = on_change.clone();
+                            move |_, w, cx| {
+                                on_change(SettingsChange::OpenAccessibilitySettings, w, cx)
+                            }
+                        }),
+                ),
+        );
+    }
+    body = body
+        .child(section_label(tr(lang, "Selection Capture"), p))
+        .child(capture_card);
 
     body = body
         .child(section_label(tr(lang, "Notes Window"), p))

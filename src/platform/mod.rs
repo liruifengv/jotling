@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use futures::channel::oneshot;
@@ -20,17 +21,81 @@ mod windows;
 
 #[cfg(target_os = "macos")]
 pub use macos::{
-    MenuBarController, capture_selected_text, configure_notes_window, is_accessibility_trusted,
-    is_window_active, open_accessibility_settings, prompt_accessibility_permission,
-    register_url_scheme, set_accessory_mode, set_always_on_top, set_window_shown,
+    DoubleShiftListener, MenuBarController, capture_selected_text, configure_notes_window,
+    is_accessibility_trusted, is_window_active, open_accessibility_settings,
+    prompt_accessibility_permission, register_url_scheme, set_accessory_mode, set_always_on_top,
+    set_window_shown,
 };
 #[cfg(target_os = "windows")]
 pub use windows::{
-    TrayController as MenuBarController, capture_selected_text, configure_notes_window,
-    is_accessibility_trusted, is_window_active, open_accessibility_settings,
-    prompt_accessibility_permission, register_url_scheme, set_accessory_mode, set_always_on_top,
-    set_window_shown, system_locale,
+    DoubleShiftListener, TrayController as MenuBarController, capture_selected_text,
+    configure_notes_window, is_accessibility_trusted, is_window_active,
+    open_accessibility_settings, prompt_accessibility_permission, register_url_scheme,
+    set_accessory_mode, set_always_on_top, set_window_shown, system_locale,
 };
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ShiftTapPhase {
+    #[default]
+    Idle,
+    FirstPressed {
+        down_at: Duration,
+    },
+    OneTap {
+        up_at: Duration,
+    },
+    SecondPressed {
+        down_at: Duration,
+    },
+}
+
+#[derive(Debug, Default)]
+pub struct DoubleShiftDetector {
+    phase: ShiftTapPhase,
+}
+
+impl DoubleShiftDetector {
+    const MAX_HOLD: Duration = Duration::from_millis(250);
+    const MAX_GAP: Duration = Duration::from_millis(300);
+
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn reset(&mut self) {
+        self.phase = ShiftTapPhase::Idle;
+    }
+
+    pub fn on_left_shift(&mut self, pressed: bool, now: Duration) -> bool {
+        match (self.phase, pressed) {
+            (ShiftTapPhase::Idle, true) => {
+                self.phase = ShiftTapPhase::FirstPressed { down_at: now };
+                false
+            }
+            (ShiftTapPhase::OneTap { up_at }, true) => {
+                if now.saturating_sub(up_at) <= Self::MAX_GAP {
+                    self.phase = ShiftTapPhase::SecondPressed { down_at: now };
+                } else {
+                    self.phase = ShiftTapPhase::FirstPressed { down_at: now };
+                }
+                false
+            }
+            (ShiftTapPhase::FirstPressed { down_at }, false) => {
+                if now.saturating_sub(down_at) <= Self::MAX_HOLD {
+                    self.phase = ShiftTapPhase::OneTap { up_at: now };
+                } else {
+                    self.phase = ShiftTapPhase::Idle;
+                }
+                false
+            }
+            (ShiftTapPhase::SecondPressed { down_at }, false) => {
+                self.phase = ShiftTapPhase::Idle;
+                now.saturating_sub(down_at) <= Self::MAX_HOLD
+            }
+            _ => false,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CaptureError {
@@ -415,8 +480,9 @@ impl GlobalHotkeys {
         warnings
     }
 
-    pub fn spawn_listener(&self) -> Receiver<HotkeyTrigger> {
+    pub fn spawn_listener(&self) -> (Receiver<HotkeyTrigger>, Sender<HotkeyTrigger>) {
         let (tx, rx) = channel();
+        let event_tx = tx.clone();
         let triggers = Arc::clone(&self.triggers);
         std::thread::Builder::new()
             .name("jotling-hotkeys".into())
@@ -428,14 +494,14 @@ impl GlobalHotkeys {
                     }
                     let trigger = triggers.lock().unwrap().get(&event.id).copied();
                     if let Some(trigger) = trigger
-                        && tx.send(trigger).is_err()
+                        && event_tx.send(trigger).is_err()
                     {
                         break;
                     }
                 }
             })
             .ok();
-        rx
+        (rx, tx)
     }
 }
 

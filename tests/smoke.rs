@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 
 use gpui_kit::{
     ClipboardItem, Entity, Focusable as _, TestAppContext, VisualTestContext, point, px,
@@ -7,8 +8,8 @@ use gpui_kit::{
 use jotling::actions::register_keybindings;
 use jotling::i18n::{Language, LanguagePref, tr};
 use jotling::platform::{
-    CaptureClipboard, CaptureError, ClipboardSnapshot, FocusHandback, GlobalHotkeys,
-    HotkeyBindings, capture_selection_with, format_hotkey_display, parse_hotkey,
+    CaptureClipboard, CaptureError, ClipboardSnapshot, DoubleShiftDetector, FocusHandback,
+    GlobalHotkeys, HotkeyBindings, capture_selection_with, format_hotkey_display, parse_hotkey,
 };
 use jotling::store::{NoteStore, Settings, extract_doc_info};
 use jotling::ui::NotesWindow;
@@ -1291,6 +1292,8 @@ fn settings_upgrade_defaults_capture_hotkey_and_rebind_rejects_conflicts() {
     )
     .expect("legacy settings deserialize");
     assert_eq!(legacy.capture_hotkey, "alt+shift+c");
+    assert!(!legacy.double_shift_capture);
+    assert!(!Settings::default().double_shift_capture);
     assert!(parse_hotkey(&legacy.capture_hotkey).is_ok());
 
     let mut hotkeys = GlobalHotkeys::new();
@@ -1317,4 +1320,50 @@ fn settings_upgrade_defaults_capture_hotkey_and_rebind_rejects_conflicts() {
         invalid.iter().any(|w| w.contains("Invalid hotkey alt+")),
         "{invalid:?}"
     );
+}
+
+#[test]
+fn double_shift_detector_fires_only_on_second_quick_release() {
+    let ms = Duration::from_millis;
+    let mut d = DoubleShiftDetector::new();
+
+    assert!(!d.on_left_shift(true, ms(0)));
+    assert!(!d.on_left_shift(false, ms(80)));
+    assert!(
+        !d.on_left_shift(true, ms(200)),
+        "must not fire while Shift is still held"
+    );
+    assert!(d.on_left_shift(false, ms(260)));
+    assert!(!d.on_left_shift(false, ms(270)));
+
+    assert!(!d.on_left_shift(true, ms(1000)));
+    assert!(!d.on_left_shift(false, ms(1080)));
+    assert!(!d.on_left_shift(true, ms(1500)), "gap > 300ms restarts");
+    assert!(!d.on_left_shift(false, ms(1560)));
+    assert!(!d.on_left_shift(true, ms(1680)));
+    assert!(d.on_left_shift(false, ms(1730)));
+
+    assert!(!d.on_left_shift(true, ms(2000)));
+    assert!(
+        !d.on_left_shift(false, ms(2300)),
+        "long press > 250ms ignored"
+    );
+    assert!(!d.on_left_shift(true, ms(2400)));
+    assert!(!d.on_left_shift(false, ms(2450)));
+
+    assert!(!d.on_left_shift(true, ms(3000)));
+    assert!(!d.on_left_shift(false, ms(3080)));
+    d.reset();
+    assert!(!d.on_left_shift(true, ms(3150)));
+    assert!(!d.on_left_shift(false, ms(3200)));
+
+    assert!(!d.on_left_shift(true, ms(4000)));
+    assert!(
+        !d.on_left_shift(true, ms(4050)),
+        "auto-repeat keydown ignored"
+    );
+    assert!(!d.on_left_shift(false, ms(4150)));
+    assert!(!d.on_left_shift(true, ms(4250)));
+    assert!(!d.on_left_shift(true, ms(4300)));
+    assert!(d.on_left_shift(false, ms(4380)));
 }
