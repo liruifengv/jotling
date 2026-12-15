@@ -3,7 +3,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use gpui_kit::{
-    ClipboardItem, Entity, Focusable as _, TestAppContext, VisualTestContext, point, px,
+    Bounds, ClipboardItem, Entity, Focusable as _, TestAppContext, VisualTestContext, point, px,
+    size,
 };
 use jotling::actions::register_keybindings;
 use jotling::i18n::{Language, LanguagePref, tr};
@@ -17,6 +18,7 @@ use jotling::ui::NotesWindow;
 use jotling::ui::command_palette::{ActionContext, build_actions, filter_actions};
 use jotling::ui::settings::{SettingsChange, settings_footer_text};
 use jotling::ui::slash_emoji::Trigger;
+use jotling::ui::toast::{ToastKind, toast_bounds, toast_ttl};
 use jotling::ui::window::{NoteRef, Overlay};
 use markdown_editor::{
     BlockEditorState, BlockKind, BlockPosition, BlockSelection, MarkKind, MarkState,
@@ -1390,6 +1392,90 @@ fn settings_hotkey_conflict_shows_error_in_settings_footer(cx: &mut TestAppConte
         assert!(
             footer.contains("Duplicate hotkey alt+space"),
             "settings footer must surface hotkey conflict, got: {footer}"
+        );
+    });
+}
+
+#[test]
+fn toast_bounds_centers_bottom_within_visible_area() {
+    let toast_size = size(px(320.), px(44.));
+    let primary = toast_bounds(
+        Bounds {
+            origin: point(px(0.), px(25.)),
+            size: size(px(1512.), px(920.)),
+        },
+        toast_size,
+        px(48.),
+    );
+    assert_eq!(primary.origin, point(px(596.), px(853.)));
+    assert_eq!(primary.size, toast_size);
+
+    let secondary = toast_bounds(
+        Bounds {
+            origin: point(px(1920.), px(0.)),
+            size: size(px(1920.), px(1040.)),
+        },
+        toast_size,
+        px(48.),
+    );
+    assert_eq!(secondary.origin, point(px(2720.), px(948.)));
+
+    let clamped = toast_bounds(
+        Bounds {
+            origin: point(px(0.), px(0.)),
+            size: size(px(200.), px(30.)),
+        },
+        toast_size,
+        px(48.),
+    );
+    assert_eq!(clamped.origin, point(px(0.), px(0.)));
+    assert_eq!(clamped.size, size(px(200.), px(30.)));
+
+    assert_eq!(toast_ttl(ToastKind::Success), Duration::from_millis(1600));
+    assert_eq!(toast_ttl(ToastKind::Warning), Duration::from_millis(2500));
+}
+
+#[gpui_kit::test]
+fn capture_shows_reusable_global_toast_and_auto_dismisses(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = boot(cx);
+    let first_handle = view.update_in(cx, |this, window, cx| {
+        this.hide_window(window, cx);
+        this.finish_capture(Ok("Toast capture item".into()), window, cx);
+        this.toast_window.expect("toast window opened")
+    });
+    settle(cx);
+
+    let (kind, msg) = view.update(cx, |this, cx| {
+        let root = first_handle.root(cx).expect("toast root");
+        let t = root.read(cx);
+        assert_eq!(this.toast_window.as_ref(), Some(&first_handle));
+        (t.kind, t.message.to_string())
+    });
+    assert_eq!(kind, ToastKind::Success);
+    assert!(!msg.is_empty());
+
+    view.update_in(cx, |this, window, cx| {
+        this.finish_capture(Err(CaptureError::NoSelection), window, cx);
+        assert_eq!(
+            this.toast_window.as_ref(),
+            Some(&first_handle),
+            "consecutive captures must reuse the same toast window"
+        );
+    });
+    settle(cx);
+    view.update(cx, |_, cx| {
+        let root = first_handle
+            .root(cx)
+            .expect("toast still open after refresh");
+        assert_eq!(root.read(cx).kind, ToastKind::Warning);
+    });
+
+    cx.executor().advance_clock(Duration::from_millis(2600));
+    settle(cx);
+    view.update(cx, |_, cx| {
+        assert!(
+            first_handle.root(cx).is_err(),
+            "toast must auto-dismiss after its refreshed TTL"
         );
     });
 }

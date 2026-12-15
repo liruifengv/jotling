@@ -11,9 +11,9 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy, NSColor,
+    NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy, NSColor, NSEvent,
     NSEventModifierFlags, NSFloatingWindowLevel, NSImage, NSMenu, NSMenuItem, NSNormalWindowLevel,
-    NSPasteboard, NSRunningApplication, NSStatusBar, NSStatusItem, NSView, NSWindow,
+    NSPasteboard, NSRunningApplication, NSScreen, NSStatusBar, NSStatusItem, NSView, NSWindow,
     NSWindowCollectionBehavior, NSWorkspace,
 };
 use objc2_core_foundation::{
@@ -27,7 +27,7 @@ use objc2_foundation::{NSDictionary, NSNumber, NSSize, NSString};
 use raw_window_handle::RawWindowHandle;
 
 use super::{
-    CaptureError, CaptureFeedback, DoubleShiftDetector, FocusHandback, HotkeyTrigger, MenuCommand,
+    CaptureError, DoubleShiftDetector, FocusHandback, HotkeyTrigger, MenuCommand,
     capture_selection_with, update_menu_label,
 };
 
@@ -205,29 +205,6 @@ impl MenuBarController {
         self.format_item.setState(isize::from(format_bar));
     }
 
-    pub fn set_capture_feedback(&self, _lang: Language, feedback: Option<CaptureFeedback>) {
-        let Some(mtm) = MainThreadMarker::new() else {
-            return;
-        };
-        let Some(button) = self.status_item.button(mtm) else {
-            return;
-        };
-        let symbol = match feedback {
-            None => "note.text",
-            Some(CaptureFeedback::Success) => "checkmark.circle.fill",
-            Some(CaptureFeedback::NoSelection | CaptureFeedback::PermissionDenied) => {
-                "exclamationmark.triangle"
-            }
-        };
-        if let Some(icon) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-            &NSString::from_str(symbol),
-            Some(&NSString::from_str("Jotling")),
-        ) {
-            icon.setTemplate(true);
-            button.setImage(Some(&icon));
-        }
-    }
-
     pub fn drain(&self) -> Vec<MenuCommand> {
         let mut out = Vec::new();
         while let Ok(cmd) = self.receiver.try_recv() {
@@ -375,6 +352,26 @@ pub fn prompt_accessibility_permission() {
 pub fn open_accessibility_settings() {
     let _ =
         open::that("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
+}
+
+pub fn cursor_display_id() -> Option<u64> {
+    let mtm = MainThreadMarker::new()?;
+    let location = NSEvent::mouseLocation();
+    let screens = NSScreen::screens(mtm);
+    let screen = screens
+        .iter()
+        .find(|screen| {
+            let f = screen.frame();
+            location.x >= f.origin.x
+                && location.x < f.origin.x + f.size.width
+                && location.y >= f.origin.y
+                && location.y < f.origin.y + f.size.height
+        })
+        .or_else(|| NSScreen::mainScreen(mtm))?;
+    let key = NSString::from_str("NSScreenNumber");
+    let number = screen.deviceDescription().objectForKey(&key)?;
+    let id: u32 = unsafe { msg_send![&*number, unsignedIntValue] };
+    Some(u64::from(id))
 }
 
 pub fn capture_selected_text() -> Result<String, CaptureError> {

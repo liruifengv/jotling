@@ -22,14 +22,14 @@ mod windows;
 #[cfg(target_os = "macos")]
 pub use macos::{
     DoubleShiftListener, MenuBarController, capture_selected_text, configure_notes_window,
-    is_accessibility_trusted, is_window_active, open_accessibility_settings,
+    cursor_display_id, is_accessibility_trusted, is_window_active, open_accessibility_settings,
     prompt_accessibility_permission, register_url_scheme, set_accessory_mode, set_always_on_top,
     set_window_shown,
 };
 #[cfg(target_os = "windows")]
 pub use windows::{
     DoubleShiftListener, TrayController as MenuBarController, capture_selected_text,
-    configure_notes_window, is_accessibility_trusted, is_window_active,
+    configure_notes_window, cursor_display_id, is_accessibility_trusted, is_window_active,
     open_accessibility_settings, prompt_accessibility_permission, register_url_scheme,
     set_accessory_mode, set_always_on_top, set_window_shown, system_locale,
 };
@@ -102,23 +102,6 @@ pub enum CaptureError {
     NoSelection,
     PermissionDenied,
     Unavailable,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CaptureFeedback {
-    Success,
-    NoSelection,
-    PermissionDenied,
-}
-
-impl CaptureFeedback {
-    pub fn message(self, lang: Language) -> &'static str {
-        match self {
-            Self::Success => tr(lang, "Captured to Inbox"),
-            Self::NoSelection => tr(lang, "No text selection detected"),
-            Self::PermissionDenied => tr(lang, "Accessibility permission required"),
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
