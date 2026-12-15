@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Global selection capture**: Press `⌥⇧C` (`Ctrl+Shift+C` on Windows) in any app — or optionally double-tap `Left Shift` (Settings → Selection Capture) — to silently append the selected text as a `- [ ]` task in `# Inbox`, with menu bar / tray feedback and clipboard restoration. Includes an Accessibility access indicator and System Settings shortcut on macOS.
+- **Global selection capture**: Press `⌥⇧C` (`Ctrl+Shift+C` on Windows) in any app — or optionally double-tap `Left Shift` (Settings → Selection Capture) — to silently append the selected text as a `- [ ]` task in `# Inbox`, with a non-activating floating toast at the bottom of the active screen and clipboard restoration. Includes an Accessibility access indicator and System Settings shortcut on macOS.
 
 ### Changed
 

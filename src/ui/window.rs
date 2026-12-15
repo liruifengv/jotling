@@ -15,8 +15,8 @@ use gpui_kit::{
     EntityInputHandler as _, ExternalPaths, FocusHandle, Focusable as _, InteractiveElement as _,
     IntoElement, KeystrokeEvent, MouseButton, ObjectFit, ParentElement as _, PromptButton,
     PromptLevel, Render, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, Subscription, Task, Window, WindowAppearance, div, img, point,
-    px,
+    Styled as _, StyledImage as _, Subscription, Task, Window, WindowAppearance, WindowHandle, div,
+    img, point, px,
 };
 use markdown::ParseOptions;
 use markdown::mdast::Node;
@@ -30,8 +30,8 @@ use crate::cli;
 use crate::i18n::{Language, tr, tr_text, trf};
 use crate::ipc::{GuiRequest, WireRequest, WireResponse};
 use crate::platform::{
-    CaptureError, CaptureFeedback, DoubleShiftListener, GlobalHotkeys, HotkeyBindings,
-    HotkeyTrigger, MenuBarController, MenuCommand, capture_selected_text, configure_notes_window,
+    CaptureError, DoubleShiftListener, GlobalHotkeys, HotkeyBindings, HotkeyTrigger,
+    MenuBarController, MenuCommand, capture_selected_text, configure_notes_window,
     confirm_destructive, copy_image_file_to_clipboard, is_accessibility_trusted,
     is_primary_modifier, is_window_active, open_accessibility_settings, open_in_default_app,
     pick_directory, pick_images, prompt_accessibility_permission, read_clipboard_image_png,
@@ -47,6 +47,7 @@ use crate::ui::format_bar::render_format_bar;
 use crate::ui::settings::{SettingsChange, render_settings};
 use crate::ui::slash_emoji::{InlinePopup, SlashId, Trigger, detect_trigger, render_inline_popup};
 use crate::ui::theme::{Palette, footer_hint, icon, kbd, shortcut_hint, toolbar_button};
+use crate::ui::toast::{self, ToastKind, ToastView};
 use crate::updater::{self, ReleaseInfo};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,7 +130,7 @@ pub struct NotesWindow {
     available_update: Option<ReleaseInfo>,
     checking_updates: bool,
     capture_in_flight: bool,
-    capture_feedback_seq: u64,
+    pub toast_window: Option<WindowHandle<ToastView>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -339,7 +340,7 @@ impl NotesWindow {
             available_update: None,
             checking_updates: false,
             capture_in_flight: false,
-            capture_feedback_seq: 0,
+            toast_window: None,
             _subscriptions: subscriptions,
         };
         view.restore_note_scroll(&initial_id, initial_scroll_y, window, cx);
@@ -552,7 +553,7 @@ impl NotesWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let feedback = match outcome {
+        let (kind, message) = match outcome {
             Ok(text) => match protocol::format_captured_task(&text) {
                 Some(task) => {
                     let resp = self.handle_wire_request(
@@ -571,61 +572,48 @@ impl NotesWindow {
                         cx,
                     );
                     if resp.exit_code == 0 {
-                        CaptureFeedback::Success
+                        (ToastKind::Success, tr(self.lang, "Saved to Inbox"))
                     } else {
-                        self.set_status(resp.stderr.trim().to_string(), cx);
+                        let err = SharedString::from(resp.stderr.trim().to_string());
+                        self.set_status(err.clone(), cx);
+                        toast::show_toast(
+                            &mut self.toast_window,
+                            ToastKind::Warning,
+                            err,
+                            self.store.meta.settings.appearance,
+                            cx,
+                        );
                         return;
                     }
                 }
-                None => CaptureFeedback::NoSelection,
+                None => (
+                    ToastKind::Warning,
+                    tr(self.lang, "Select text to save first"),
+                ),
             },
-            Err(CaptureError::NoSelection) => CaptureFeedback::NoSelection,
+            Err(CaptureError::NoSelection) => (
+                ToastKind::Warning,
+                tr(self.lang, "Select text to save first"),
+            ),
             Err(CaptureError::PermissionDenied) => {
                 prompt_accessibility_permission();
-                CaptureFeedback::PermissionDenied
+                (
+                    ToastKind::Warning,
+                    tr(self.lang, "Accessibility access required"),
+                )
             }
             Err(CaptureError::Unavailable) => {
-                self.set_status(tr(self.lang, "Clipboard unavailable"), cx);
-                return;
+                (ToastKind::Warning, tr(self.lang, "Couldn't read selection"))
             }
         };
-        let message = feedback.message(self.lang);
         self.set_status(message, cx);
-        self.flash_capture_feedback(feedback, window, cx);
-    }
-
-    fn flash_capture_feedback(
-        &mut self,
-        feedback: CaptureFeedback,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(bar) = &self.menu_bar else {
-            return;
-        };
-        self.capture_feedback_seq += 1;
-        let seq = self.capture_feedback_seq;
-        let lang = self.lang;
-        bar.set_capture_feedback(lang, Some(feedback));
-        let duration = if feedback == CaptureFeedback::Success {
-            Duration::from_millis(1500)
-        } else {
-            Duration::from_millis(2500)
-        };
-        let window_handle = window.window_handle();
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(duration).await;
-            let _ = window_handle.update(cx, |_, _, cx| {
-                let _ = this.update(cx, |this, _| {
-                    if this.capture_feedback_seq == seq
-                        && let Some(bar) = &this.menu_bar
-                    {
-                        bar.set_capture_feedback(this.lang, None);
-                    }
-                });
-            });
-        })
-        .detach();
+        toast::show_toast(
+            &mut self.toast_window,
+            kind,
+            message,
+            self.store.meta.settings.appearance,
+            cx,
+        );
     }
 
     fn spawn_prompt<R: 'static>(
