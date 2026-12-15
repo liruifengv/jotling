@@ -572,7 +572,7 @@ impl NotesWindow {
                         cx,
                     );
                     if resp.exit_code == 0 {
-                        (ToastKind::Success, tr(self.lang, "Captured to Inbox"))
+                        (ToastKind::Success, tr(self.lang, "Saved to Inbox"))
                     } else {
                         let err = SharedString::from(resp.stderr.trim().to_string());
                         self.set_status(err.clone(), cx);
@@ -588,22 +588,22 @@ impl NotesWindow {
                 }
                 None => (
                     ToastKind::Warning,
-                    tr(self.lang, "No text selection detected"),
+                    tr(self.lang, "Select text to save first"),
                 ),
             },
             Err(CaptureError::NoSelection) => (
                 ToastKind::Warning,
-                tr(self.lang, "No text selection detected"),
+                tr(self.lang, "Select text to save first"),
             ),
             Err(CaptureError::PermissionDenied) => {
                 prompt_accessibility_permission();
                 (
                     ToastKind::Warning,
-                    tr(self.lang, "Accessibility permission required"),
+                    tr(self.lang, "Accessibility access required"),
                 )
             }
             Err(CaptureError::Unavailable) => {
-                (ToastKind::Warning, tr(self.lang, "Clipboard unavailable"))
+                (ToastKind::Warning, tr(self.lang, "Couldn't read selection"))
             }
         };
         self.set_status(message, cx);

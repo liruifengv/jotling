@@ -1398,16 +1398,16 @@ fn settings_hotkey_conflict_shows_error_in_settings_footer(cx: &mut TestAppConte
 
 #[test]
 fn toast_bounds_centers_bottom_within_visible_area() {
-    let toast_size = size(px(320.), px(44.));
+    let toast_size = size(px(360.), px(76.));
     let primary = toast_bounds(
         Bounds {
             origin: point(px(0.), px(25.)),
             size: size(px(1512.), px(920.)),
         },
         toast_size,
-        px(48.),
+        px(32.),
     );
-    assert_eq!(primary.origin, point(px(596.), px(853.)));
+    assert_eq!(primary.origin, point(px(576.), px(837.)));
     assert_eq!(primary.size, toast_size);
 
     let secondary = toast_bounds(
@@ -1416,9 +1416,9 @@ fn toast_bounds_centers_bottom_within_visible_area() {
             size: size(px(1920.), px(1040.)),
         },
         toast_size,
-        px(48.),
+        px(32.),
     );
-    assert_eq!(secondary.origin, point(px(2720.), px(948.)));
+    assert_eq!(secondary.origin, point(px(2700.), px(932.)));
 
     let clamped = toast_bounds(
         Bounds {

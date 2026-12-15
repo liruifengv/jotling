@@ -1,12 +1,14 @@
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{StyledExt as _, h_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, AppContext as _, Bounds, Context, DisplayId, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Pixels, Render, SharedString, Size, Styled as _, Subscription,
-    Window, WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, div,
-    point, px, size,
+    App, AppContext as _, Bounds, Context, DisplayId, Image, ImageFormat, InteractiveElement as _,
+    IntoElement, MouseButton, ObjectFit, ParentElement as _, Pixels, Render, SharedString, Size,
+    Styled as _, StyledImage as _, Subscription, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowHandle, WindowKind, WindowOptions, div, img, point, px, size,
 };
 
 use crate::platform::{configure_notes_window, cursor_display_id};
@@ -14,9 +16,23 @@ use crate::store::AppearancePref;
 use crate::ui::theme::{Palette, icon};
 use crate::ui::window::apply_appearance;
 
-pub const TOAST_WIDTH: f32 = 320.0;
-pub const TOAST_HEIGHT: f32 = 44.0;
-pub const TOAST_BOTTOM_MARGIN: f32 = 48.0;
+const LOGO_PNG: &[u8] = include_bytes!("../../assets/logo-64.png");
+
+fn toast_logo() -> Arc<Image> {
+    static LOGO: OnceLock<Arc<Image>> = OnceLock::new();
+    Arc::clone(
+        LOGO.get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Png, LOGO_PNG.to_vec()))),
+    )
+}
+
+const CARD_WIDTH: f32 = 320.0;
+const CARD_HEIGHT: f32 = 44.0;
+const PAD_X: f32 = 20.0;
+const PAD_Y: f32 = 16.0;
+
+pub const TOAST_WIDTH: f32 = CARD_WIDTH + PAD_X * 2.0;
+pub const TOAST_HEIGHT: f32 = CARD_HEIGHT + PAD_Y * 2.0;
+pub const TOAST_BOTTOM_MARGIN: f32 = 32.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToastKind {
@@ -136,9 +152,8 @@ impl Render for ToastView {
         };
         div()
             .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
+            .px(px(PAD_X))
+            .py(px(PAD_Y))
             .cursor_pointer()
             .on_mouse_down(
                 MouseButton::Left,
@@ -147,25 +162,46 @@ impl Render for ToastView {
             .child(
                 h_flex()
                     .size_full()
-                    .px_4()
+                    .px_3()
                     .gap(px(10.))
                     .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .bg(p.window_bg)
+                    .rounded(px(14.))
+                    .bg(p.surface)
                     .border_1()
                     .border_color(p.border)
-                    .shadow_lg()
-                    .child(icon(ic, color).size_4().flex_shrink_0())
+                    .when(cfg!(target_os = "windows"), |el| el.shadow_md())
                     .child(
-                        div()
+                        div().flex_shrink_0().child(
+                            img(toast_logo())
+                                .object_fit(ObjectFit::Contain)
+                                .size_5()
+                                .rounded(px(5.)),
+                        ),
+                    )
+                    .child(
+                        h_flex()
+                            .flex_1()
                             .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .font_medium()
-                            .text_color(p.text)
-                            .child(self.message.clone()),
-                    ),
+                            .gap(px(6.))
+                            .items_center()
+                            .child(
+                                div()
+                                    .flex_shrink_0()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .text_color(p.text)
+                                    .child("Jotling:"),
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_sm()
+                                    .text_color(p.text)
+                                    .child(self.message.clone()),
+                            ),
+                    )
+                    .child(icon(ic, color).size_3p5().flex_shrink_0()),
             )
     }
 }
