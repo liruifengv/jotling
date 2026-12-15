@@ -7,13 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
 ### Added
 
-- **Global selection capture**: Press `⌥⇧C` (`Ctrl+Shift+C` on Windows) in any app — or optionally double-tap `Left Shift` (Settings → Selection Capture) — to silently append the selected text as a `- [ ]` task in `# Inbox`, with a non-activating floating toast at the bottom of the active screen and clipboard restoration. Includes an Accessibility access indicator and System Settings shortcut on macOS.
+- **Global selection capture**: Press `⌥⇧C` (`Ctrl+Shift+C` on Windows) in any app — or optionally double-tap `Left Shift` (Settings → Selection Capture) — to silently append the selected text as a `- [ ]` task in `# Inbox`, with a branded, non-activating floating toast at the bottom of the active screen and clipboard restoration. Includes an Accessibility access indicator and System Settings shortcut on macOS.
 
 ### Changed
 
 - Hiding the floating notes window (`Esc`, `⌘W` / `Ctrl+W`, global toggle, or menu bar / tray) now returns keyboard focus to the previously active app on macOS and Windows.
+
+### Fixed
+
+- Settings now displays status messages (such as invalid or conflicting global hotkeys) directly in the Settings footer instead of only in the hidden editor status bar.
 
 ## [0.3.0] - 2026-12-01
 
@@ -76,7 +82,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Local-first plain `.md` storage compatible with Obsidian and VS Code.
 - GitHub Actions CI and automated macOS release workflow.
 
-[Unreleased]: https://github.com/liruifengv/jotling/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/liruifengv/jotling/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/liruifengv/jotling/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/liruifengv/jotling/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/liruifengv/jotling/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/liruifengv/jotling/compare/v0.1.1...v0.2.0
