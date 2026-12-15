@@ -1,8 +1,9 @@
 use std::ffi::c_void;
 use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::Window;
 use raw_window_handle::RawWindowHandle;
@@ -17,26 +18,28 @@ use windows_sys::Win32::System::Registry::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
-    VK_CONTROL, VK_INSERT, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    VK_CONTROL, VK_INSERT, VK_LSHIFT, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_NOSOUND, NIIF_WARNING, NIM_ADD,
     NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CREATESTRUCTW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW,
-    DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
-    GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowLongPtrW, HICON, HWND_MESSAGE,
-    ICONINFO, IsWindow, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PostMessageW,
-    PostQuitMessage, RegisterClassW, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CLOSE, WM_COMMAND, WM_CREATE,
-    WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE, WM_RBUTTONUP, WNDCLASSW,
+    AppendMenuW, CREATESTRUCTW, CallNextHookEx, CreateIconIndirect, CreatePopupMenu,
+    CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW,
+    GWLP_USERDATA, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowLongPtrW, HICON,
+    HWND_MESSAGE, ICONINFO, IsWindow, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MF_CHECKED, MF_SEPARATOR,
+    MF_STRING, MF_UNCHECKED, MSG, PM_REMOVE, PeekMessageW, PostMessageW, PostQuitMessage,
+    RegisterClassW, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
+    SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TrackPopupMenu, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_CLOSE,
+    WM_COMMAND, WM_CREATE, WM_DESTROY, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
+    WM_NCCREATE, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSW,
 };
 
 use super::{
-    CaptureError, CaptureFeedback, FocusHandback, MenuCommand, capture_selection_with,
-    update_menu_label,
+    CaptureError, CaptureFeedback, DoubleShiftDetector, FocusHandback, HotkeyTrigger, MenuCommand,
+    capture_selection_with, update_menu_label,
 };
 use crate::i18n::{Language, tr};
 
@@ -626,6 +629,128 @@ pub fn capture_selected_text() -> Result<String, CaptureError> {
             },
             || std::thread::sleep(Duration::from_millis(10)),
         )
+    }
+}
+
+struct HookContext {
+    detector: DoubleShiftDetector,
+    epoch: Instant,
+    tx: Sender<HotkeyTrigger>,
+}
+
+static HOOK_CONTEXT: Mutex<Option<HookContext>> = Mutex::new(None);
+
+unsafe extern "system" fn double_shift_hook_proc(
+    code: i32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if code >= 0 {
+        let kb = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
+        if kb.flags & LLKHF_INJECTED == 0
+            && let Ok(mut guard) = HOOK_CONTEXT.lock()
+            && let Some(ctx) = guard.as_mut()
+        {
+            let msg = wparam as u32;
+            if kb.vkCode == u32::from(VK_LSHIFT) {
+                let pressed = if msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN {
+                    Some(true)
+                } else if msg == WM_KEYUP || msg == WM_SYSKEYUP {
+                    Some(false)
+                } else {
+                    None
+                };
+                if let Some(pressed) = pressed
+                    && ctx.detector.on_left_shift(pressed, ctx.epoch.elapsed())
+                {
+                    let _ = ctx.tx.send(HotkeyTrigger::Capture);
+                }
+            } else if msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN {
+                ctx.detector.reset();
+            }
+        }
+    }
+    unsafe { CallNextHookEx(ptr::null_mut(), code, wparam, lparam) }
+}
+
+#[derive(Default)]
+pub struct DoubleShiftListener {
+    running: Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>,
+}
+
+impl DoubleShiftListener {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn set_enabled(
+        &mut self,
+        enabled: bool,
+        tx: Sender<HotkeyTrigger>,
+    ) -> Result<(), CaptureError> {
+        self.stop();
+        if !enabled {
+            return Ok(());
+        }
+        let running = Arc::new(AtomicBool::new(true));
+        let thread_flag = Arc::clone(&running);
+        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
+        let handle = std::thread::Builder::new()
+            .name("jotling-double-shift".into())
+            .spawn(move || unsafe {
+                *HOOK_CONTEXT.lock().unwrap() = Some(HookContext {
+                    detector: DoubleShiftDetector::new(),
+                    epoch: Instant::now(),
+                    tx,
+                });
+                let hinstance = GetModuleHandleW(ptr::null());
+                let hook =
+                    SetWindowsHookExW(WH_KEYBOARD_LL, Some(double_shift_hook_proc), hinstance, 0);
+                if hook.is_null() {
+                    *HOOK_CONTEXT.lock().unwrap() = None;
+                    let _ = ready_tx.send(Err(CaptureError::Unavailable));
+                    return;
+                }
+                let _ = ready_tx.send(Ok(()));
+                let mut msg = MSG::default();
+                while thread_flag.load(Ordering::SeqCst) {
+                    while PeekMessageW(&mut msg, ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                        TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                UnhookWindowsHookEx(hook);
+                *HOOK_CONTEXT.lock().unwrap() = None;
+            })
+            .map_err(|_| CaptureError::Unavailable)?;
+        match ready_rx.recv() {
+            Ok(Ok(())) => {
+                self.running = Some((running, handle));
+                Ok(())
+            }
+            Ok(Err(err)) => {
+                running.store(false, Ordering::SeqCst);
+                let _ = handle.join();
+                Err(err)
+            }
+            Err(_) => Err(CaptureError::Unavailable),
+        }
+    }
+
+    fn stop(&mut self) {
+        if let Some((flag, handle)) = self.running.take() {
+            flag.store(false, Ordering::SeqCst);
+            std::thread::spawn(move || {
+                let _ = handle.join();
+            });
+        }
+    }
+}
+
+impl Drop for DoubleShiftListener {
+    fn drop(&mut self) {
+        self.stop();
     }
 }
 

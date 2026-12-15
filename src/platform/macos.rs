@@ -1,7 +1,10 @@
 use std::ffi::c_void;
+use std::ptr::NonNull;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use gpui_kit::Window;
 use objc2::rc::Retained;
@@ -13,15 +16,19 @@ use objc2_app_kit::{
     NSPasteboard, NSRunningApplication, NSStatusBar, NSStatusItem, NSView, NSWindow,
     NSWindowCollectionBehavior, NSWorkspace,
 };
+use objc2_core_foundation::{
+    CFMachPort, CFRetained, CFRunLoop, CFRunLoopMode, kCFRunLoopDefaultMode,
+};
 use objc2_core_graphics::{
-    CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
+    CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
+    CGEventTapOptions, CGEventTapPlacement, CGEventTapProxy, CGEventType,
 };
 use objc2_foundation::{NSDictionary, NSNumber, NSSize, NSString};
 use raw_window_handle::RawWindowHandle;
 
 use super::{
-    CaptureError, CaptureFeedback, FocusHandback, MenuCommand, capture_selection_with,
-    update_menu_label,
+    CaptureError, CaptureFeedback, DoubleShiftDetector, FocusHandback, HotkeyTrigger, MenuCommand,
+    capture_selection_with, update_menu_label,
 };
 
 #[link(name = "ApplicationServices", kind = "framework")]
@@ -399,4 +406,156 @@ pub fn capture_selected_text() -> Result<String, CaptureError> {
         },
         || std::thread::sleep(Duration::from_millis(10)),
     )
+}
+
+struct TapContext {
+    detector: DoubleShiftDetector,
+    left_down: bool,
+    epoch: Instant,
+    tx: Sender<HotkeyTrigger>,
+}
+
+struct ActiveTap(NonNull<c_void>);
+unsafe impl Send for ActiveTap {}
+unsafe impl Sync for ActiveTap {}
+
+static ACTIVE_TAP: OnceLock<ActiveTap> = OnceLock::new();
+
+unsafe extern "C-unwind" fn double_shift_tap_callback(
+    _proxy: CGEventTapProxy,
+    event_type: CGEventType,
+    event: NonNull<CGEvent>,
+    user_info: *mut c_void,
+) -> *mut CGEvent {
+    let ctx = unsafe { &mut *user_info.cast::<TapContext>() };
+    if event_type == CGEventType::TapDisabledByTimeout
+        || event_type == CGEventType::TapDisabledByUserInput
+    {
+        if let Some(active) = ACTIVE_TAP.get() {
+            let tap = unsafe { active.0.cast::<CFMachPort>().as_ref() };
+            CGEvent::tap_enable(tap, true);
+        }
+        return event.as_ptr();
+    }
+    let event_ref = unsafe { event.as_ref() };
+    if event_type == CGEventType::FlagsChanged {
+        let keycode =
+            CGEvent::integer_value_field(Some(event_ref), CGEventField::KeyboardEventKeycode);
+        if keycode != 0x38 {
+            ctx.detector.reset();
+            return event.as_ptr();
+        }
+        let shift_down = CGEvent::flags(Some(event_ref)).contains(CGEventFlags::MaskShift);
+        if shift_down != ctx.left_down {
+            ctx.left_down = shift_down;
+            if ctx.detector.on_left_shift(shift_down, ctx.epoch.elapsed()) {
+                let _ = ctx.tx.send(HotkeyTrigger::Capture);
+            }
+        }
+    } else {
+        ctx.detector.reset();
+    }
+    event.as_ptr()
+}
+
+#[derive(Default)]
+pub struct DoubleShiftListener {
+    running: Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>,
+}
+
+impl DoubleShiftListener {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn set_enabled(
+        &mut self,
+        enabled: bool,
+        tx: Sender<HotkeyTrigger>,
+    ) -> Result<(), CaptureError> {
+        self.stop();
+        if !enabled {
+            return Ok(());
+        }
+        if !is_accessibility_trusted() {
+            return Err(CaptureError::PermissionDenied);
+        }
+        let running = Arc::new(AtomicBool::new(true));
+        let thread_flag = Arc::clone(&running);
+        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
+        let handle = std::thread::Builder::new()
+            .name("jotling-double-shift".into())
+            .spawn(move || {
+                let mask = (1u64 << CGEventType::FlagsChanged.0)
+                    | (1u64 << CGEventType::KeyDown.0)
+                    | (1u64 << CGEventType::LeftMouseDown.0)
+                    | (1u64 << CGEventType::RightMouseDown.0)
+                    | (1u64 << CGEventType::OtherMouseDown.0);
+                let mut ctx = Box::new(TapContext {
+                    detector: DoubleShiftDetector::new(),
+                    left_down: false,
+                    epoch: Instant::now(),
+                    tx,
+                });
+                let user_info = (&mut *ctx as *mut TapContext).cast::<c_void>();
+                let Some(tap) = (unsafe {
+                    CGEvent::tap_create(
+                        CGEventTapLocation::HIDEventTap,
+                        CGEventTapPlacement::HeadInsertEventTap,
+                        CGEventTapOptions::ListenOnly,
+                        mask,
+                        Some(double_shift_tap_callback),
+                        user_info,
+                    )
+                }) else {
+                    let _ = ready_tx.send(Err(CaptureError::Unavailable));
+                    return;
+                };
+                let _ = ACTIVE_TAP.set(ActiveTap(CFRetained::as_ptr(&tap).cast::<c_void>()));
+                let Some(source) = CFMachPort::new_run_loop_source(None, Some(&tap), 0) else {
+                    let _ = ready_tx.send(Err(CaptureError::Unavailable));
+                    return;
+                };
+                let Some(run_loop) = CFRunLoop::current() else {
+                    let _ = ready_tx.send(Err(CaptureError::Unavailable));
+                    return;
+                };
+                let mode: Option<&'static CFRunLoopMode> = unsafe { kCFRunLoopDefaultMode };
+                CGEvent::tap_enable(&tap, true);
+                run_loop.add_source(Some(&source), mode);
+                let _ = ready_tx.send(Ok(()));
+                while thread_flag.load(Ordering::SeqCst) {
+                    CFRunLoop::run_in_mode(mode, 0.05, true);
+                }
+                tap.invalidate();
+            })
+            .map_err(|_| CaptureError::Unavailable)?;
+        match ready_rx.recv() {
+            Ok(Ok(())) => {
+                self.running = Some((running, handle));
+                Ok(())
+            }
+            Ok(Err(err)) => {
+                running.store(false, Ordering::SeqCst);
+                let _ = handle.join();
+                Err(err)
+            }
+            Err(_) => Err(CaptureError::Unavailable),
+        }
+    }
+
+    fn stop(&mut self) {
+        if let Some((flag, handle)) = self.running.take() {
+            flag.store(false, Ordering::SeqCst);
+            std::thread::spawn(move || {
+                let _ = handle.join();
+            });
+        }
+    }
+}
+
+impl Drop for DoubleShiftListener {
+    fn drop(&mut self) {
+        self.stop();
+    }
 }

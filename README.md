@@ -53,13 +53,15 @@ Grab the latest installer from [GitHub Releases](https://github.com/liruifengv/j
    - `⌘P` — Search notes (`⌥P` works globally)
    - `⌘K` — Open the command palette
    - `⇧⌘P` — Pin the current note, then jump to it anytime with `⌘1`–`⌘9`
-5. **Make it yours**: Press `⌘,` to open Settings and adjust the theme (System / Light / Dark), language (English / 简体中文), global hotkeys, or notes folder.
+5. **Capture from anywhere**: Select text in any app and press `⌥⇧C` (`Ctrl+Shift+C` on Windows) — or enable **Double-tap Left Shift to Capture** in Settings — to silently add it as a `- [ ]` task in `# Inbox`. Hiding the window returns focus to the app you were using. On macOS, grant **Accessibility** access when prompted so Jotling can read your selection.
+6. **Make it yours**: Press `⌘,` to open Settings and adjust the theme (System / Light / Dark), language (English / 简体中文), global hotkeys, or notes folder.
 
 Notes are saved automatically as plain `.md` files in `~/Library/Application Support/jotling/notes/`, and each note remembers its scroll position across launches.
 
 ## Features
 
-- **Floating window**: Borderless, translucent, GPU-rendered panel that stays above other windows and across macOS Spaces. Toggle it from anywhere with `⌥Space` or the menu bar icon.
+- **Floating window**: Borderless, translucent, GPU-rendered panel that stays above other windows and across macOS Spaces. Toggle it from anywhere with `⌥Space` or the menu bar icon; hiding it restores focus to your previous app.
+- **Global selection capture**: Press `⌥⇧C` (`Ctrl+Shift+C` on Windows) or double-tap `Left Shift` (optional) in any app to capture selected text as a `- [ ]` task in `# Inbox` without switching windows or clobbering your clipboard.
 - **WYSIWYG Markdown**: Type standard Markdown syntax (`#`, `**`, `*`, `` ` ``, `~~`, `>`, `- [ ]`, fenced code blocks, tables) and see it formatted instantly as you type.
 - **Slash commands & Emoji picker**: Type `/` to insert headings, lists, tasks, quotes, code blocks, tables, dividers, or images. Type `:name` to search and insert emojis inline.
 - **Command palette (`⌘K`)**: Fuzzy-search every action — formatting, pinning, duplicating, exporting, image tools, view options, and settings.
@@ -103,6 +105,7 @@ See the full **[Protocol, CLI & Agent Integration guide](docs/protocol.md)** ([�
 | Create a new note (global) | `⌥⇧N` |
 | Browse & search notes | `⌘P` |
 | Search notes (global) | `⌥P` |
+| Capture selection to Inbox (global) | `⌥⇧C` or double-tap `Left Shift` (opt-in) |
 | Open command palette | `⌘K` |
 | Pin / unpin current note | `⇧⌘P` |
 | Jump to pinned note 1–9 | `⌘1` – `⌘9` |

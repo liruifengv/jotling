@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -30,9 +30,10 @@ use crate::cli;
 use crate::i18n::{Language, tr, tr_text, trf};
 use crate::ipc::{GuiRequest, WireRequest, WireResponse};
 use crate::platform::{
-    CaptureError, CaptureFeedback, GlobalHotkeys, HotkeyBindings, HotkeyTrigger, MenuBarController,
-    MenuCommand, capture_selected_text, configure_notes_window, confirm_destructive,
-    copy_image_file_to_clipboard, is_primary_modifier, is_window_active, open_in_default_app,
+    CaptureError, CaptureFeedback, DoubleShiftListener, GlobalHotkeys, HotkeyBindings,
+    HotkeyTrigger, MenuBarController, MenuCommand, capture_selected_text, configure_notes_window,
+    confirm_destructive, copy_image_file_to_clipboard, is_accessibility_trusted,
+    is_primary_modifier, is_window_active, open_accessibility_settings, open_in_default_app,
     pick_directory, pick_images, prompt_accessibility_permission, read_clipboard_image_png,
     reveal_in_finder, save_file, set_accessory_mode, set_always_on_top, set_window_shown,
 };
@@ -119,6 +120,8 @@ pub struct NotesWindow {
     synthetic_paste: Option<String>,
     menu_bar: Option<MenuBarController>,
     hotkey_rx: Option<Receiver<HotkeyTrigger>>,
+    hotkey_tx: Option<Sender<HotkeyTrigger>>,
+    double_shift: DoubleShiftListener,
     ipc_rx: Option<Receiver<GuiRequest>>,
     url_queue: Option<Arc<Mutex<Vec<String>>>>,
     scroll_restore_seq: u64,
@@ -225,6 +228,8 @@ impl NotesWindow {
             GlobalHotkeys::default()
         };
         let mut hotkey_rx = None;
+        let mut hotkey_tx = None;
+        let mut double_shift = DoubleShiftListener::new();
         let mut menu_bar = None;
         if with_native_services {
             for warning in hotkeys.rebind(HotkeyBindings {
@@ -235,7 +240,14 @@ impl NotesWindow {
             }) {
                 eprintln!("{warning}");
             }
-            hotkey_rx = Some(hotkeys.spawn_listener());
+            let (rx, tx) = hotkeys.spawn_listener();
+            if settings.double_shift_capture
+                && let Err(err) = double_shift.set_enabled(true, tx.clone())
+            {
+                eprintln!("Failed to start double-Shift listener: {err:?}");
+            }
+            hotkey_rx = Some(rx);
+            hotkey_tx = Some(tx);
             menu_bar = MenuBarController::install(lang);
             if let Some(bar) = &menu_bar {
                 bar.set_visible(settings.show_menu_bar);
@@ -318,6 +330,8 @@ impl NotesWindow {
             synthetic_paste: None,
             menu_bar,
             hotkey_rx,
+            hotkey_tx,
+            double_shift,
             ipc_rx: None,
             url_queue: None,
             scroll_restore_seq: 0,
@@ -515,6 +529,9 @@ impl NotesWindow {
         self.capture_in_flight = true;
         let window_handle = window.window_handle();
         cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(50))
+                .await;
             let outcome = cx
                 .background_executor()
                 .spawn(async move { capture_selected_text() })
@@ -2426,6 +2443,36 @@ impl NotesWindow {
                     self.set_status(warnings.join("; "), cx);
                 }
             }
+            SettingsChange::DoubleShiftCapture(v) => {
+                if v && !is_accessibility_trusted() {
+                    prompt_accessibility_permission();
+                }
+                let Some(tx) = self.hotkey_tx.clone() else {
+                    return;
+                };
+                match self.double_shift.set_enabled(v, tx) {
+                    Ok(()) => {
+                        self.store.meta.settings.double_shift_capture = v;
+                    }
+                    Err(CaptureError::PermissionDenied) => {
+                        self.set_status(
+                            tr(
+                                self.lang,
+                                "Grant Accessibility access in System Settings to enable double-Shift capture",
+                            ),
+                            cx,
+                        );
+                        return;
+                    }
+                    Err(_) => {
+                        self.set_status(tr(self.lang, "Failed to start double-Shift listener"), cx);
+                        return;
+                    }
+                }
+            }
+            SettingsChange::OpenAccessibilitySettings => {
+                open_accessibility_settings();
+            }
             SettingsChange::ChooseFolder => {
                 let rx = pick_directory(self.lang, cx);
                 self.spawn_prompt(window, cx, rx, |this, dir, window, cx| {
@@ -3056,6 +3103,7 @@ impl Render for NotesWindow {
                     &self.hotkey_create_input,
                     &self.hotkey_search_input,
                     &self.hotkey_capture_input,
+                    is_accessibility_trusted(),
                     self.active_status_message(),
                     &folder,
                     trash_count,
