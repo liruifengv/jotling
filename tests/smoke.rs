@@ -7,12 +7,13 @@ use gpui_kit::{
 use jotling::actions::register_keybindings;
 use jotling::i18n::{Language, LanguagePref, tr};
 use jotling::platform::{
-    CaptureClipboard, CaptureError, ClipboardSnapshot, FocusHandback, GlobalHotkeys,
-    HotkeyBindings, capture_selection_with, format_hotkey_display, parse_hotkey,
+    CaptureClipboard, CaptureError, ClipboardSnapshot, FocusHandback, HotkeyBindings,
+    capture_selection_with, format_hotkey_display, parse_hotkey, validate_hotkey_bindings,
 };
 use jotling::store::{NoteStore, Settings, extract_doc_info};
 use jotling::ui::NotesWindow;
 use jotling::ui::command_palette::{ActionContext, build_actions, filter_actions};
+use jotling::ui::settings::{SettingsChange, settings_footer_text};
 use jotling::ui::slash_emoji::Trigger;
 use jotling::ui::window::{NoteRef, Overlay};
 use markdown_editor::{
@@ -1293,8 +1294,7 @@ fn settings_upgrade_defaults_capture_hotkey_and_rebind_rejects_conflicts() {
     assert_eq!(legacy.capture_hotkey, "alt+shift+c");
     assert!(parse_hotkey(&legacy.capture_hotkey).is_ok());
 
-    let mut hotkeys = GlobalHotkeys::new();
-    let duplicate = hotkeys.rebind(HotkeyBindings {
+    let duplicate = validate_hotkey_bindings(&HotkeyBindings {
         toggle: "alt+space",
         create: "alt+shift+n",
         search: "alt+p",
@@ -1307,7 +1307,7 @@ fn settings_upgrade_defaults_capture_hotkey_and_rebind_rejects_conflicts() {
         "{duplicate:?}"
     );
 
-    let invalid = hotkeys.rebind(HotkeyBindings {
+    let invalid = validate_hotkey_bindings(&HotkeyBindings {
         toggle: "alt+space",
         create: "alt+shift+n",
         search: "alt+p",
@@ -1317,4 +1317,29 @@ fn settings_upgrade_defaults_capture_hotkey_and_rebind_rejects_conflicts() {
         invalid.iter().any(|w| w.contains("Invalid hotkey alt+")),
         "{invalid:?}"
     );
+}
+
+#[gpui_kit::test]
+fn settings_hotkey_conflict_shows_error_in_settings_footer(cx: &mut TestAppContext) {
+    let (_dir, view, cx) = boot(cx);
+    view.update_in(cx, |this, window, cx| {
+        this.open_settings(window, cx);
+        this.on_settings_change(
+            SettingsChange::ApplyHotkeys {
+                toggle: "alt+space".into(),
+                create: "alt+shift+n".into(),
+                search: "alt+p".into(),
+                capture: "alt+space".into(),
+            },
+            window,
+            cx,
+        );
+        assert_eq!(this.store.meta.settings.capture_hotkey, "alt+shift+c");
+        assert!(matches!(this.overlay, Overlay::Settings));
+        let footer = settings_footer_text(this.active_status_message());
+        assert!(
+            footer.contains("Duplicate hotkey alt+space"),
+            "settings footer must surface hotkey conflict, got: {footer}"
+        );
+    });
 }
