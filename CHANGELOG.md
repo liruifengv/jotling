@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Global selection capture**: Press `⌥⇧C` (`Ctrl+Shift+C` on Windows) in any app to silently append the selected text as a `- [ ]` task in `# Inbox`, with menu bar / tray feedback and clipboard restoration. Configurable in Settings → Global Hotkeys.
+
 ### Changed
 
 - Hiding the floating notes window (`Esc`, `⌘W` / `Ctrl+W`, global toggle, or menu bar / tray) now returns keyboard focus to the previously active app on macOS and Windows.

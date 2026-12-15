@@ -45,6 +45,7 @@ pub struct Settings {
     pub toggle_hotkey: String,
     pub create_hotkey: String,
     pub search_hotkey: String,
+    pub capture_hotkey: String,
     #[serde(default = "default_auto_check_updates")]
     pub auto_check_updates: bool,
     #[serde(default)]
@@ -65,6 +66,7 @@ impl Default for Settings {
             toggle_hotkey: "alt+space".into(),
             create_hotkey: "alt+shift+n".into(),
             search_hotkey: "alt+p".into(),
+            capture_hotkey: "alt+shift+c".into(),
             auto_check_updates: true,
             last_update_check_at: 0,
         }

@@ -29,6 +29,7 @@ pub enum SettingsChange {
         toggle: String,
         create: String,
         search: String,
+        capture: String,
     },
     ChooseFolder,
     OpenFolder,
@@ -46,6 +47,7 @@ pub fn render_settings(
     toggle_input: &Entity<InputState>,
     create_input: &Entity<InputState>,
     search_input: &Entity<InputState>,
+    capture_input: &Entity<InputState>,
     folder_display: &str,
     trash_count: usize,
     available_update: Option<&str>,
@@ -121,6 +123,13 @@ pub fn render_settings(
                     lang,
                     p,
                 ))
+                .child(hotkey_row(
+                    tr(lang, "Capture Selection to Inbox"),
+                    capture_input,
+                    &format_hotkey_display(&settings.capture_hotkey),
+                    lang,
+                    p,
+                ))
                 .child(
                     h_flex().justify_end().child(
                         Button::new("apply-hotkeys")
@@ -133,15 +142,18 @@ pub fn render_settings(
                                 let toggle_input = toggle_input.clone();
                                 let create_input = create_input.clone();
                                 let search_input = search_input.clone();
+                                let capture_input = capture_input.clone();
                                 move |_, window, cx| {
                                     let toggle = toggle_input.read(cx).value().to_string();
                                     let create = create_input.read(cx).value().to_string();
                                     let search = search_input.read(cx).value().to_string();
+                                    let capture = capture_input.read(cx).value().to_string();
                                     on_change(
                                         SettingsChange::ApplyHotkeys {
                                             toggle,
                                             create,
                                             search,
+                                            capture,
                                         },
                                         window,
                                         cx,

@@ -6,7 +6,10 @@ use gpui_kit::{
 };
 use jotling::actions::register_keybindings;
 use jotling::i18n::{Language, LanguagePref, tr};
-use jotling::platform::{FocusHandback, format_hotkey_display, parse_hotkey};
+use jotling::platform::{
+    CaptureClipboard, CaptureError, ClipboardSnapshot, FocusHandback, GlobalHotkeys,
+    HotkeyBindings, capture_selection_with, format_hotkey_display, parse_hotkey,
+};
 use jotling::store::{NoteStore, Settings, extract_doc_info};
 use jotling::ui::NotesWindow;
 use jotling::ui::command_palette::{ActionContext, build_actions, filter_actions};
@@ -1192,4 +1195,126 @@ fn focus_handback_restores_previous_app_once_and_ignores_reshow_while_active() {
     handback.on_show(false, Some("browser"));
     handback.on_show(false, Some("terminal"));
     assert_eq!(handback.on_hide(), Some("terminal"));
+}
+
+struct FakeClipboard {
+    shared: std::rc::Rc<std::cell::RefCell<ClipboardSnapshot>>,
+    restores: Vec<ClipboardSnapshot>,
+}
+
+impl FakeClipboard {
+    fn new(
+        initial: ClipboardSnapshot,
+    ) -> (Self, std::rc::Rc<std::cell::RefCell<ClipboardSnapshot>>) {
+        let shared = std::rc::Rc::new(std::cell::RefCell::new(initial));
+        (
+            Self {
+                shared: std::rc::Rc::clone(&shared),
+                restores: Vec::new(),
+            },
+            shared,
+        )
+    }
+}
+
+impl CaptureClipboard for FakeClipboard {
+    fn snapshot(&mut self) -> ClipboardSnapshot {
+        self.shared.borrow().clone()
+    }
+
+    fn read_text(&mut self) -> Option<String> {
+        match &*self.shared.borrow() {
+            ClipboardSnapshot::Text(text) => Some(text.clone()),
+            _ => None,
+        }
+    }
+
+    fn restore(&mut self, snapshot: ClipboardSnapshot) {
+        *self.shared.borrow_mut() = snapshot.clone();
+        self.restores.push(snapshot);
+    }
+}
+
+#[test]
+fn capture_selection_restores_clipboard_and_leaves_it_untouched_without_selection() {
+    let (mut cb, shared) = FakeClipboard::new(ClipboardSnapshot::Text("keep my draft".into()));
+    let outcome = capture_selection_with(&mut cb, || 7, || {}, || {});
+    assert_eq!(outcome, Err(CaptureError::NoSelection));
+    assert!(cb.restores.is_empty());
+    assert_eq!(
+        *shared.borrow(),
+        ClipboardSnapshot::Text("keep my draft".into())
+    );
+
+    let seq = std::cell::Cell::new(10u64);
+    let target_shared = std::rc::Rc::clone(&shared);
+    let outcome = capture_selection_with(
+        &mut cb,
+        || seq.get(),
+        || {
+            seq.set(11);
+            *target_shared.borrow_mut() = ClipboardSnapshot::Text("captured answer".into());
+        },
+        || {},
+    );
+    assert_eq!(outcome.as_deref(), Ok("captured answer"));
+    assert_eq!(
+        *shared.borrow(),
+        ClipboardSnapshot::Text("keep my draft".into())
+    );
+    assert_eq!(cb.restores.len(), 1);
+
+    let image = ClipboardSnapshot::Image {
+        width: 1,
+        height: 1,
+        bytes: vec![255, 0, 0, 255],
+    };
+    let (mut cb, shared) = FakeClipboard::new(image.clone());
+    let target_shared = std::rc::Rc::clone(&shared);
+    let outcome = capture_selection_with(
+        &mut cb,
+        || seq.get(),
+        || {
+            seq.set(12);
+            *target_shared.borrow_mut() = ClipboardSnapshot::Text("   \n".into());
+        },
+        || {},
+    );
+    assert_eq!(outcome, Err(CaptureError::NoSelection));
+    assert_eq!(*shared.borrow(), image);
+}
+
+#[test]
+fn settings_upgrade_defaults_capture_hotkey_and_rebind_rejects_conflicts() {
+    let legacy: Settings = serde_json::from_str(
+        r#"{"toggle_hotkey":"alt+space","create_hotkey":"alt+shift+n","search_hotkey":"alt+p"}"#,
+    )
+    .expect("legacy settings deserialize");
+    assert_eq!(legacy.capture_hotkey, "alt+shift+c");
+    assert!(parse_hotkey(&legacy.capture_hotkey).is_ok());
+
+    let mut hotkeys = GlobalHotkeys::new();
+    let duplicate = hotkeys.rebind(HotkeyBindings {
+        toggle: "alt+space",
+        create: "alt+shift+n",
+        search: "alt+p",
+        capture: "alt+space",
+    });
+    assert!(
+        duplicate
+            .iter()
+            .any(|w| w.contains("Duplicate hotkey alt+space")),
+        "{duplicate:?}"
+    );
+
+    let invalid = hotkeys.rebind(HotkeyBindings {
+        toggle: "alt+space",
+        create: "alt+shift+n",
+        search: "alt+p",
+        capture: "alt+",
+    });
+    assert!(
+        invalid.iter().any(|w| w.contains("Invalid hotkey alt+")),
+        "{invalid:?}"
+    );
 }

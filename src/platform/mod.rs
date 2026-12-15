@@ -20,14 +20,131 @@ mod windows;
 
 #[cfg(target_os = "macos")]
 pub use macos::{
-    MenuBarController, configure_notes_window, is_window_active, register_url_scheme,
-    set_accessory_mode, set_always_on_top, set_window_shown,
+    MenuBarController, capture_selected_text, configure_notes_window, is_accessibility_trusted,
+    is_window_active, open_accessibility_settings, prompt_accessibility_permission,
+    register_url_scheme, set_accessory_mode, set_always_on_top, set_window_shown,
 };
 #[cfg(target_os = "windows")]
 pub use windows::{
-    TrayController as MenuBarController, configure_notes_window, is_window_active,
-    register_url_scheme, set_accessory_mode, set_always_on_top, set_window_shown, system_locale,
+    TrayController as MenuBarController, capture_selected_text, configure_notes_window,
+    is_accessibility_trusted, is_window_active, open_accessibility_settings,
+    prompt_accessibility_permission, register_url_scheme, set_accessory_mode, set_always_on_top,
+    set_window_shown, system_locale,
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptureError {
+    NoSelection,
+    PermissionDenied,
+    Unavailable,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CaptureFeedback {
+    Success,
+    NoSelection,
+    PermissionDenied,
+}
+
+impl CaptureFeedback {
+    pub fn message(self, lang: Language) -> &'static str {
+        match self {
+            Self::Success => tr(lang, "Captured to Inbox"),
+            Self::NoSelection => tr(lang, "No text selection detected"),
+            Self::PermissionDenied => tr(lang, "Accessibility permission required"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClipboardSnapshot {
+    Text(String),
+    Image {
+        width: usize,
+        height: usize,
+        bytes: Vec<u8>,
+    },
+    Empty,
+}
+
+pub trait CaptureClipboard {
+    fn snapshot(&mut self) -> ClipboardSnapshot;
+    fn read_text(&mut self) -> Option<String>;
+    fn restore(&mut self, snapshot: ClipboardSnapshot);
+}
+
+impl CaptureClipboard for arboard::Clipboard {
+    fn snapshot(&mut self) -> ClipboardSnapshot {
+        if let Ok(text) = self.get_text()
+            && !text.is_empty()
+        {
+            return ClipboardSnapshot::Text(text);
+        }
+        if let Ok(img) = self.get_image()
+            && img.width > 0
+            && img.height > 0
+        {
+            return ClipboardSnapshot::Image {
+                width: img.width,
+                height: img.height,
+                bytes: img.bytes.into_owned(),
+            };
+        }
+        ClipboardSnapshot::Empty
+    }
+
+    fn read_text(&mut self) -> Option<String> {
+        self.get_text().ok()
+    }
+
+    fn restore(&mut self, snapshot: ClipboardSnapshot) {
+        match snapshot {
+            ClipboardSnapshot::Text(text) => {
+                let _ = self.set_text(text);
+            }
+            ClipboardSnapshot::Image {
+                width,
+                height,
+                bytes,
+            } => {
+                let _ = self.set_image(arboard::ImageData {
+                    width,
+                    height,
+                    bytes: std::borrow::Cow::Owned(bytes),
+                });
+            }
+            ClipboardSnapshot::Empty => {}
+        }
+    }
+}
+
+pub fn capture_selection_with<C: CaptureClipboard>(
+    clipboard: &mut C,
+    sequence: impl Fn() -> u64,
+    send_copy: impl FnOnce(),
+    wait_step: impl Fn(),
+) -> Result<String, CaptureError> {
+    let before = sequence();
+    let backup = clipboard.snapshot();
+    send_copy();
+    let mut changed = false;
+    for _ in 0..20 {
+        wait_step();
+        if sequence() != before {
+            changed = true;
+            break;
+        }
+    }
+    if !changed {
+        return Err(CaptureError::NoSelection);
+    }
+    let captured = clipboard.read_text();
+    clipboard.restore(backup);
+    match captured {
+        Some(text) if !text.trim().is_empty() => Ok(text),
+        _ => Err(CaptureError::NoSelection),
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(isize)]
@@ -224,6 +341,15 @@ pub enum HotkeyTrigger {
     Toggle,
     Create,
     Search,
+    Capture,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct HotkeyBindings<'a> {
+    pub toggle: &'a str,
+    pub create: &'a str,
+    pub search: &'a str,
+    pub capture: &'a str,
 }
 
 #[derive(Default)]
@@ -248,7 +374,7 @@ impl GlobalHotkeys {
         }
     }
 
-    pub fn rebind(&mut self, toggle: &str, create: &str, search: &str) -> Vec<String> {
+    pub fn rebind(&mut self, bindings: HotkeyBindings<'_>) -> Vec<String> {
         let mut warnings = Vec::new();
         if let Some(err) = &self.init_error {
             warnings.push(format!("Global hotkeys unavailable: {err}"));
@@ -263,9 +389,10 @@ impl GlobalHotkeys {
         let mut triggers = self.triggers.lock().unwrap();
         triggers.clear();
         let specs = [
-            (HotkeyTrigger::Toggle, toggle),
-            (HotkeyTrigger::Create, create),
-            (HotkeyTrigger::Search, search),
+            (HotkeyTrigger::Toggle, bindings.toggle),
+            (HotkeyTrigger::Create, bindings.create),
+            (HotkeyTrigger::Search, bindings.search),
+            (HotkeyTrigger::Capture, bindings.capture),
         ];
         for (trigger, spec) in specs {
             match parse_hotkey(spec) {
