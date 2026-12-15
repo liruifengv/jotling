@@ -417,6 +417,27 @@ pub struct HotkeyBindings<'a> {
     pub capture: &'a str,
 }
 
+pub fn validate_hotkey_bindings(bindings: &HotkeyBindings<'_>) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let mut seen = HashMap::new();
+    for spec in [
+        bindings.toggle,
+        bindings.create,
+        bindings.search,
+        bindings.capture,
+    ] {
+        match parse_hotkey(spec) {
+            Ok(hk) => {
+                if seen.insert(hk.id(), spec).is_some() {
+                    warnings.push(format!("Duplicate hotkey {spec}"));
+                }
+            }
+            Err(e) => warnings.push(format!("Invalid hotkey {spec}: {e}")),
+        }
+    }
+    warnings
+}
+
 #[derive(Default)]
 pub struct GlobalHotkeys {
     manager: Option<GlobalHotKeyManager>,
@@ -440,7 +461,10 @@ impl GlobalHotkeys {
     }
 
     pub fn rebind(&mut self, bindings: HotkeyBindings<'_>) -> Vec<String> {
-        let mut warnings = Vec::new();
+        let mut warnings = validate_hotkey_bindings(&bindings);
+        if !warnings.is_empty() {
+            return warnings;
+        }
         if let Some(err) = &self.init_error {
             warnings.push(format!("Global hotkeys unavailable: {err}"));
             return warnings;
@@ -448,33 +472,26 @@ impl GlobalHotkeys {
         let Some(manager) = &self.manager else {
             return warnings;
         };
-        for hk in self.registered.drain(..) {
-            let _ = manager.unregister(hk);
-        }
-        let mut triggers = self.triggers.lock().unwrap();
-        triggers.clear();
         let specs = [
             (HotkeyTrigger::Toggle, bindings.toggle),
             (HotkeyTrigger::Create, bindings.create),
             (HotkeyTrigger::Search, bindings.search),
             (HotkeyTrigger::Capture, bindings.capture),
         ];
+        for hk in self.registered.drain(..) {
+            let _ = manager.unregister(hk);
+        }
+        let mut triggers = self.triggers.lock().unwrap();
+        triggers.clear();
         for (trigger, spec) in specs {
-            match parse_hotkey(spec) {
-                Ok(hk) => {
-                    if triggers.contains_key(&hk.id()) {
-                        warnings.push(format!("Duplicate hotkey {spec}"));
-                        continue;
+            if let Ok(hk) = parse_hotkey(spec) {
+                match manager.register(hk) {
+                    Ok(()) => {
+                        triggers.insert(hk.id(), trigger);
+                        self.registered.push(hk);
                     }
-                    match manager.register(hk) {
-                        Ok(()) => {
-                            triggers.insert(hk.id(), trigger);
-                            self.registered.push(hk);
-                        }
-                        Err(e) => warnings.push(format!("Failed to register {spec}: {e}")),
-                    }
+                    Err(e) => warnings.push(format!("Failed to register {spec}: {e}")),
                 }
-                Err(e) => warnings.push(format!("Invalid hotkey {spec}: {e}")),
             }
         }
         warnings

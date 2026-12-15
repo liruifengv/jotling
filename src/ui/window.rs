@@ -222,7 +222,11 @@ impl NotesWindow {
             }
         }));
 
-        let mut hotkeys = GlobalHotkeys::new();
+        let mut hotkeys = if with_native_services {
+            GlobalHotkeys::new()
+        } else {
+            GlobalHotkeys::default()
+        };
         let mut hotkey_rx = None;
         let mut hotkey_tx = None;
         let mut double_shift = DoubleShiftListener::new();
@@ -509,6 +513,13 @@ impl NotesWindow {
     pub fn set_status(&mut self, message: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.status_message = Some((message.into(), Instant::now()));
         cx.notify();
+    }
+
+    pub fn active_status_message(&self) -> Option<&str> {
+        self.status_message
+            .as_ref()
+            .filter(|(_, at)| at.elapsed() < Duration::from_secs(5))
+            .map(|(msg, _)| msg.as_ref())
     }
 
     pub fn capture_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2377,7 +2388,7 @@ impl NotesWindow {
         }
     }
 
-    fn on_settings_change(
+    pub fn on_settings_change(
         &mut self,
         change: SettingsChange,
         window: &mut Window,
@@ -3093,6 +3104,7 @@ impl Render for NotesWindow {
                     &self.hotkey_search_input,
                     &self.hotkey_capture_input,
                     is_accessibility_trusted(),
+                    self.active_status_message(),
                     &folder,
                     trash_count,
                     self.available_update.as_ref().map(|u| u.version.as_str()),

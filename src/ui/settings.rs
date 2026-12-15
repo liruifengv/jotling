@@ -51,6 +51,7 @@ pub fn render_settings(
     search_input: &Entity<InputState>,
     capture_input: &Entity<InputState>,
     accessibility_trusted: bool,
+    status_message: Option<&str>,
     folder_display: &str,
     trash_count: usize,
     available_update: Option<&str>,
@@ -680,8 +681,31 @@ pub fn render_settings(
                 ),
         );
 
+    let footer_left = if let Some(msg) = status_message {
+        h_flex()
+            .min_w_0()
+            .gap_2()
+            .items_center()
+            .child(icon(IconName::Info, p.accent).size_3p5())
+            .child(
+                div()
+                    .truncate()
+                    .text_xs()
+                    .text_color(p.text)
+                    .child(settings_footer_text(Some(msg)).to_string()),
+            )
+    } else {
+        h_flex().min_w_0().child(
+            div()
+                .text_xs()
+                .text_color(p.muted)
+                .child(settings_footer_text(None)),
+        )
+    };
+
     let footer = h_flex()
         .w_full()
+        .gap_2()
         .px_4()
         .py_1p5()
         .items_center()
@@ -689,12 +713,7 @@ pub fn render_settings(
         .border_t_1()
         .border_color(p.border)
         .bg(p.toolbar_bg)
-        .child(
-            div()
-                .text_xs()
-                .text_color(p.muted)
-                .child("Jotling · Built with GPUI"),
-        )
+        .child(footer_left)
         .child(footer_hint(tr(lang, "Done"), &["esc"], p));
 
     v_flex()
@@ -703,6 +722,10 @@ pub fn render_settings(
         .child(header)
         .child(body)
         .child(footer)
+}
+
+pub fn settings_footer_text(status: Option<&str>) -> &str {
+    status.unwrap_or("Jotling · Built with GPUI")
 }
 
 #[allow(clippy::too_many_arguments)]
