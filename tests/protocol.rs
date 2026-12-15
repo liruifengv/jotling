@@ -2,8 +2,10 @@ use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 use jotling::actions::register_keybindings;
 use jotling::cli::parse_cli;
 use jotling::ipc::WireRequest;
+use jotling::platform::CaptureError;
 use jotling::protocol::{
-    Command, ErrorCode, MAX_URL_TEXT_BYTES, Target, execute_on_store, parse_url,
+    Command, ErrorCode, MAX_URL_TEXT_BYTES, Target, execute_on_store, format_captured_task,
+    parse_url,
 };
 use jotling::store::{NoteStore, StoreLock};
 use jotling::ui::NotesWindow;
@@ -466,5 +468,87 @@ fn gui_executes_protocol_requests_and_updates_ui(cx: &mut TestAppContext) {
         );
         assert_eq!(resp.exit_code, 0);
         assert!(this.window_visible);
+    });
+}
+
+#[gpui_kit::test]
+fn global_capture_appends_inbox_tasks_and_preserves_open_edits(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        markdown_editor::init(cx);
+        register_keybindings(cx);
+    });
+    assert_eq!(format_captured_task("  \n\t "), None);
+    assert_eq!(
+        format_captured_task("First line\r\n  second line  \n\nthird").as_deref(),
+        Some("- [ ] First line\n    second line\n\n  third")
+    );
+
+    let dir = TempDir::new().unwrap();
+    let store = NoteStore::open(dir.path().to_path_buf()).unwrap();
+    let (view, cx): (Entity<NotesWindow>, &mut VisualTestContext) =
+        cx.add_window_view(move |window, cx| NotesWindow::new(store, false, window, cx));
+
+    view.update_in(cx, |this, window, cx| {
+        this.hide_window(window, cx);
+        this.finish_capture(
+            Ok("Explain lifetimes\r\n  with examples".into()),
+            window,
+            cx,
+        );
+        assert!(!this.window_visible, "capture must not open the window");
+
+        let resp = this.handle_wire_request(
+            WireRequest {
+                args: vec!["read".into(), "inbox".into(), "--json".into()],
+                stdin_data: None,
+            },
+            window,
+            cx,
+        );
+        assert_eq!(resp.exit_code, 0, "{}", resp.stderr);
+        let data: serde_json::Value = serde_json::from_str(&resp.stdout).unwrap();
+        assert_eq!(
+            data["data"]["markdown"].as_str(),
+            Some("# Inbox\n- [ ] Explain lifetimes\n    with examples")
+        );
+        assert_eq!(data["data"]["source"].as_str(), Some("capture"));
+
+        this.handle_wire_request(
+            WireRequest {
+                args: vec!["open".into(), "inbox".into()],
+                stdin_data: None,
+            },
+            window,
+            cx,
+        );
+        this.focus_editor(window, cx);
+    });
+
+    view.update_in(cx, |this, _, cx| {
+        this.editor.update(cx, |e, cx| {
+            let leaf = e.model().document().leaves().nth(1).unwrap().id();
+            e.set_selection(
+                markdown_editor::BlockSelection::caret(markdown_editor::BlockPosition::new(
+                    leaf, 0,
+                )),
+                cx,
+            )
+            .unwrap();
+        });
+    });
+    cx.simulate_input("Draft: ");
+
+    view.update_in(cx, |this, window, cx| {
+        assert!(this.editor.read(cx).source().contains("Draft: "));
+        this.finish_capture(Ok("Compare Pin and Rc".into()), window, cx);
+        let updated = this.editor.read(cx).source();
+        assert!(updated.contains("- [ ] Draft: Explain lifetimes"));
+        assert!(updated.contains("\n- [ ] Compare Pin and Rc"));
+
+        let before_empty = updated.clone();
+        this.finish_capture(Ok("   \n".into()), window, cx);
+        this.finish_capture(Err(CaptureError::NoSelection), window, cx);
+        assert_eq!(this.editor.read(cx).source(), before_empty);
     });
 }

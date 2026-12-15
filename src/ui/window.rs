@@ -30,10 +30,11 @@ use crate::cli;
 use crate::i18n::{Language, tr, tr_text, trf};
 use crate::ipc::{GuiRequest, WireRequest, WireResponse};
 use crate::platform::{
-    GlobalHotkeys, HotkeyTrigger, MenuBarController, MenuCommand, configure_notes_window,
-    confirm_destructive, copy_image_file_to_clipboard, is_primary_modifier, is_window_active,
-    open_in_default_app, pick_directory, pick_images, read_clipboard_image_png, reveal_in_finder,
-    save_file, set_accessory_mode, set_always_on_top, set_window_shown,
+    CaptureError, CaptureFeedback, GlobalHotkeys, HotkeyBindings, HotkeyTrigger, MenuBarController,
+    MenuCommand, capture_selected_text, configure_notes_window, confirm_destructive,
+    copy_image_file_to_clipboard, is_primary_modifier, is_window_active, open_in_default_app,
+    pick_directory, pick_images, prompt_accessibility_permission, read_clipboard_image_png,
+    reveal_in_finder, save_file, set_accessory_mode, set_always_on_top, set_window_shown,
 };
 use crate::protocol::{self, Command};
 use crate::store::{AppearancePref, NoteStore, NoteSummary, full_date};
@@ -107,6 +108,7 @@ pub struct NotesWindow {
     hotkey_toggle_input: Entity<InputState>,
     hotkey_create_input: Entity<InputState>,
     hotkey_search_input: Entity<InputState>,
+    hotkey_capture_input: Entity<InputState>,
 
     pending_link: Option<SharedString>,
     hovered_url: Option<SharedString>,
@@ -123,6 +125,8 @@ pub struct NotesWindow {
     pending_scroll_restore: Option<(u64, String, f32)>,
     available_update: Option<ReleaseInfo>,
     checking_updates: bool,
+    capture_in_flight: bool,
+    capture_feedback_seq: u64,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -174,6 +178,8 @@ impl NotesWindow {
         let hotkey_create_input =
             cx.new(|cx| InputState::new(window, cx).placeholder("alt+shift+n"));
         let hotkey_search_input = cx.new(|cx| InputState::new(window, cx).placeholder("alt+p"));
+        let hotkey_capture_input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("alt+shift+c"));
 
         let mut subscriptions = Vec::new();
         subscriptions.push(cx.subscribe(&editor, Self::on_editor_event));
@@ -213,15 +219,20 @@ impl NotesWindow {
             }
         }));
 
-        let mut hotkeys = GlobalHotkeys::new();
+        let mut hotkeys = if with_native_services {
+            GlobalHotkeys::new()
+        } else {
+            GlobalHotkeys::default()
+        };
         let mut hotkey_rx = None;
         let mut menu_bar = None;
         if with_native_services {
-            for warning in hotkeys.rebind(
-                &settings.toggle_hotkey,
-                &settings.create_hotkey,
-                &settings.search_hotkey,
-            ) {
+            for warning in hotkeys.rebind(HotkeyBindings {
+                toggle: &settings.toggle_hotkey,
+                create: &settings.create_hotkey,
+                search: &settings.search_hotkey,
+                capture: &settings.capture_hotkey,
+            }) {
                 eprintln!("{warning}");
             }
             hotkey_rx = Some(hotkeys.spawn_listener());
@@ -297,6 +308,7 @@ impl NotesWindow {
             hotkey_toggle_input,
             hotkey_create_input,
             hotkey_search_input,
+            hotkey_capture_input,
             pending_link: None,
             hovered_url: None,
             dismissed_popup: None,
@@ -312,6 +324,8 @@ impl NotesWindow {
             pending_scroll_restore: None,
             available_update: None,
             checking_updates: false,
+            capture_in_flight: false,
+            capture_feedback_seq: 0,
             _subscriptions: subscriptions,
         };
         view.restore_note_scroll(&initial_id, initial_scroll_y, window, cx);
@@ -487,6 +501,116 @@ impl NotesWindow {
         cx.notify();
     }
 
+    pub fn active_status_message(&self) -> Option<&str> {
+        self.status_message
+            .as_ref()
+            .filter(|(_, at)| at.elapsed() < Duration::from_secs(5))
+            .map(|(msg, _)| msg.as_ref())
+    }
+
+    pub fn capture_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.capture_in_flight {
+            return;
+        }
+        self.capture_in_flight = true;
+        let window_handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_executor()
+                .spawn(async move { capture_selected_text() })
+                .await;
+            let _ = window_handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.capture_in_flight = false;
+                    this.finish_capture(outcome, window, cx);
+                });
+            });
+        })
+        .detach();
+    }
+
+    pub fn finish_capture(
+        &mut self,
+        outcome: Result<String, CaptureError>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let feedback = match outcome {
+            Ok(text) => match protocol::format_captured_task(&text) {
+                Some(task) => {
+                    let resp = self.handle_wire_request(
+                        WireRequest {
+                            args: vec![
+                                "append".into(),
+                                "inbox".into(),
+                                "--text".into(),
+                                task,
+                                "--source".into(),
+                                "capture".into(),
+                            ],
+                            stdin_data: None,
+                        },
+                        window,
+                        cx,
+                    );
+                    if resp.exit_code == 0 {
+                        CaptureFeedback::Success
+                    } else {
+                        self.set_status(resp.stderr.trim().to_string(), cx);
+                        return;
+                    }
+                }
+                None => CaptureFeedback::NoSelection,
+            },
+            Err(CaptureError::NoSelection) => CaptureFeedback::NoSelection,
+            Err(CaptureError::PermissionDenied) => {
+                prompt_accessibility_permission();
+                CaptureFeedback::PermissionDenied
+            }
+            Err(CaptureError::Unavailable) => {
+                self.set_status(tr(self.lang, "Clipboard unavailable"), cx);
+                return;
+            }
+        };
+        let message = feedback.message(self.lang);
+        self.set_status(message, cx);
+        self.flash_capture_feedback(feedback, window, cx);
+    }
+
+    fn flash_capture_feedback(
+        &mut self,
+        feedback: CaptureFeedback,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(bar) = &self.menu_bar else {
+            return;
+        };
+        self.capture_feedback_seq += 1;
+        let seq = self.capture_feedback_seq;
+        let lang = self.lang;
+        bar.set_capture_feedback(lang, Some(feedback));
+        let duration = if feedback == CaptureFeedback::Success {
+            Duration::from_millis(1500)
+        } else {
+            Duration::from_millis(2500)
+        };
+        let window_handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(duration).await;
+            let _ = window_handle.update(cx, |_, _, cx| {
+                let _ = this.update(cx, |this, _| {
+                    if this.capture_feedback_seq == seq
+                        && let Some(bar) = &this.menu_bar
+                    {
+                        bar.set_capture_feedback(this.lang, None);
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
     fn spawn_prompt<R: 'static>(
         &mut self,
         window: &mut Window,
@@ -558,6 +682,7 @@ impl NotesWindow {
                     self.show_window(window, cx);
                     self.open_browse(false, window, cx);
                 }
+                HotkeyTrigger::Capture => self.capture_selection(window, cx),
             }
         }
 
@@ -1342,6 +1467,8 @@ impl NotesWindow {
             .update(cx, |i, cx| i.set_value(s.create_hotkey, window, cx));
         self.hotkey_search_input
             .update(cx, |i, cx| i.set_value(s.search_hotkey, window, cx));
+        self.hotkey_capture_input
+            .update(cx, |i, cx| i.set_value(s.capture_hotkey, window, cx));
         self.overlay = Overlay::Settings;
         window.focus(&self.root_focus, cx);
         cx.notify();
@@ -2244,7 +2371,7 @@ impl NotesWindow {
         }
     }
 
-    fn on_settings_change(
+    pub fn on_settings_change(
         &mut self,
         change: SettingsChange,
         window: &mut Window,
@@ -2281,12 +2408,19 @@ impl NotesWindow {
                 toggle,
                 create,
                 search,
+                capture,
             } => {
-                let warnings = self.hotkeys.rebind(&toggle, &create, &search);
+                let warnings = self.hotkeys.rebind(HotkeyBindings {
+                    toggle: &toggle,
+                    create: &create,
+                    search: &search,
+                    capture: &capture,
+                });
                 if warnings.is_empty() {
                     self.store.meta.settings.toggle_hotkey = toggle;
                     self.store.meta.settings.create_hotkey = create;
                     self.store.meta.settings.search_hotkey = search;
+                    self.store.meta.settings.capture_hotkey = capture;
                     self.set_status(tr(self.lang, "Global hotkeys updated"), cx);
                 } else {
                     self.set_status(warnings.join("; "), cx);
@@ -2921,6 +3055,8 @@ impl Render for NotesWindow {
                     &self.hotkey_toggle_input,
                     &self.hotkey_create_input,
                     &self.hotkey_search_input,
+                    &self.hotkey_capture_input,
+                    self.active_status_message(),
                     &folder,
                     trash_count,
                     self.available_update.as_ref().map(|u| u.version.as_str()),

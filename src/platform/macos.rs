@@ -1,5 +1,7 @@
+use std::ffi::c_void;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
 
 use gpui_kit::Window;
 use objc2::rc::Retained;
@@ -8,13 +10,25 @@ use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy, NSColor,
     NSEventModifierFlags, NSFloatingWindowLevel, NSImage, NSMenu, NSMenuItem, NSNormalWindowLevel,
-    NSRunningApplication, NSStatusBar, NSStatusItem, NSView, NSWindow, NSWindowCollectionBehavior,
-    NSWorkspace,
+    NSPasteboard, NSRunningApplication, NSStatusBar, NSStatusItem, NSView, NSWindow,
+    NSWindowCollectionBehavior, NSWorkspace,
 };
-use objc2_foundation::{NSSize, NSString};
+use objc2_core_graphics::{
+    CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
+};
+use objc2_foundation::{NSDictionary, NSNumber, NSSize, NSString};
 use raw_window_handle::RawWindowHandle;
 
-use super::{FocusHandback, MenuCommand, update_menu_label};
+use super::{
+    CaptureError, CaptureFeedback, FocusHandback, MenuCommand, capture_selection_with,
+    update_menu_label,
+};
+
+#[link(name = "ApplicationServices", kind = "framework")]
+unsafe extern "C" {
+    fn AXIsProcessTrusted() -> bool;
+    fn AXIsProcessTrustedWithOptions(options: *const c_void) -> bool;
+}
 use crate::i18n::{Language, tr};
 
 define_class!(
@@ -184,6 +198,29 @@ impl MenuBarController {
         self.format_item.setState(isize::from(format_bar));
     }
 
+    pub fn set_capture_feedback(&self, _lang: Language, feedback: Option<CaptureFeedback>) {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let Some(button) = self.status_item.button(mtm) else {
+            return;
+        };
+        let symbol = match feedback {
+            None => "note.text",
+            Some(CaptureFeedback::Success) => "checkmark.circle.fill",
+            Some(CaptureFeedback::NoSelection | CaptureFeedback::PermissionDenied) => {
+                "exclamationmark.triangle"
+            }
+        };
+        if let Some(icon) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+            &NSString::from_str(symbol),
+            Some(&NSString::from_str("Jotling")),
+        ) {
+            icon.setTemplate(true);
+            button.setImage(Some(&icon));
+        }
+    }
+
     pub fn drain(&self) -> Vec<MenuCommand> {
         let mut out = Vec::new();
         while let Ok(cmd) = self.receiver.try_recv() {
@@ -312,4 +349,54 @@ pub fn set_accessory_mode(accessory: bool) {
         NSApplicationActivationPolicy::Regular
     };
     let _ = app.setActivationPolicy(policy);
+}
+
+pub fn is_accessibility_trusted() -> bool {
+    unsafe { AXIsProcessTrusted() }
+}
+
+pub fn prompt_accessibility_permission() {
+    let key = NSString::from_str("AXTrustedCheckOptionPrompt");
+    let value = NSNumber::new_bool(true);
+    let options = NSDictionary::from_slices(&[&*key], &[&*value]);
+    let ptr = Retained::as_ptr(&options).cast::<c_void>();
+    unsafe {
+        AXIsProcessTrustedWithOptions(ptr);
+    }
+}
+
+pub fn open_accessibility_settings() {
+    let _ =
+        open::that("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility");
+}
+
+pub fn capture_selected_text() -> Result<String, CaptureError> {
+    if !is_accessibility_trusted() {
+        return Err(CaptureError::PermissionDenied);
+    }
+    let mut clipboard = arboard::Clipboard::new().map_err(|_| CaptureError::Unavailable)?;
+    let held_modifiers = CGEventFlags::MaskAlternate
+        | CGEventFlags::MaskShift
+        | CGEventFlags::MaskControl
+        | CGEventFlags::MaskCommand;
+    for _ in 0..40 {
+        let flags = CGEventSource::flags_state(CGEventSourceStateID::CombinedSessionState);
+        if !flags.intersects(held_modifiers) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    capture_selection_with(
+        &mut clipboard,
+        || NSPasteboard::generalPasteboard().changeCount() as u64,
+        || {
+            for key_down in [true, false] {
+                if let Some(event) = CGEvent::new_keyboard_event(None, 0x08, key_down) {
+                    CGEvent::set_flags(Some(&event), CGEventFlags::MaskCommand);
+                    CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&event));
+                }
+            }
+        },
+        || std::thread::sleep(Duration::from_millis(10)),
+    )
 }

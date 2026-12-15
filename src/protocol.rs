@@ -772,3 +772,22 @@ pub fn format_plain(action: &str, data: &Value) -> String {
         _ => data.to_string(),
     }
 }
+
+pub fn format_captured_task(text: &str) -> Option<String> {
+    let normalized = normalize_newlines(text);
+    let trimmed = normalized.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut lines = trimmed.lines();
+    let first = lines.next()?;
+    let mut out = format!("- [ ] {first}");
+    for line in lines {
+        out.push('\n');
+        if !line.trim().is_empty() {
+            out.push_str("  ");
+            out.push_str(line.trim_end());
+        }
+    }
+    Some(out)
+}

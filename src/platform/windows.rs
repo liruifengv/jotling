@@ -2,20 +2,26 @@ use std::ffi::c_void;
 use std::ptr;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use gpui_kit::Window;
 use raw_window_handle::RawWindowHandle;
 use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
 use windows_sys::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject};
+use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey,
     RegCreateKeyExW, RegSetValueExW,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
+    VK_CONTROL, VK_INSERT, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+};
 use windows_sys::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
-    Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_NOSOUND, NIIF_WARNING, NIM_ADD,
+    NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CREATESTRUCTW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW,
@@ -28,12 +34,16 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE, WM_RBUTTONUP, WNDCLASSW,
 };
 
-use super::{FocusHandback, MenuCommand, update_menu_label};
+use super::{
+    CaptureError, CaptureFeedback, FocusHandback, MenuCommand, capture_selection_with,
+    update_menu_label,
+};
 use crate::i18n::{Language, tr};
 
 const WM_TRAYICON: u32 = WM_APP + 1;
 const WM_UPDATE_TIP: u32 = WM_APP + 2;
 const WM_SET_VISIBLE: u32 = WM_APP + 3;
+const WM_SHOW_BALLOON: u32 = WM_APP + 4;
 const TRAY_UID: u32 = 1;
 const HWND_TOPMOST: isize = -1;
 const HWND_NOTOPMOST: isize = -2;
@@ -44,6 +54,7 @@ struct TrayShared {
     always_on_top: bool,
     format_bar: bool,
     update_version: Option<String>,
+    balloon: Option<(String, bool)>,
     tx: Sender<MenuCommand>,
 }
 
@@ -67,6 +78,7 @@ impl TrayController {
             always_on_top: true,
             format_bar: false,
             update_version: None,
+            balloon: None,
             tx: cmd_tx,
         }));
         let (ready_tx, ready_rx) = channel();
@@ -101,6 +113,14 @@ impl TrayController {
         let mut shared = self.shared.lock().unwrap();
         shared.always_on_top = always_on_top;
         shared.format_bar = format_bar;
+    }
+
+    pub fn set_capture_feedback(&self, lang: Language, feedback: Option<CaptureFeedback>) {
+        if let Some(fb) = feedback {
+            let warning = fb != CaptureFeedback::Success;
+            self.shared.lock().unwrap().balloon = Some((fb.message(lang).to_string(), warning));
+            post_tray(*self.hwnd, WM_SHOW_BALLOON);
+        }
     }
 
     pub fn drain(&self) -> Vec<MenuCommand> {
@@ -260,6 +280,27 @@ unsafe extern "system" fn tray_wnd_proc(
                     add_or_update_tray(hwnd, ctx, true);
                 } else {
                     remove_tray(hwnd);
+                }
+                return 0;
+            }
+            WM_SHOW_BALLOON => {
+                let ctx = &*(GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const TrayContext);
+                let balloon = ctx.shared.lock().unwrap().balloon.take();
+                if let Some((message, warning)) = balloon {
+                    let mut nid = NOTIFYICONDATAW {
+                        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+                        hWnd: hwnd,
+                        uID: TRAY_UID,
+                        uFlags: NIF_INFO,
+                        dwInfoFlags: NIIF_NOSOUND | if warning { NIIF_WARNING } else { NIIF_INFO },
+                        ..Default::default()
+                    };
+                    let title = wide("Jotling");
+                    let len = title.len().min(nid.szInfoTitle.len());
+                    nid.szInfoTitle[..len].copy_from_slice(&title[..len]);
+                    let info: Vec<u16> = message.encode_utf16().take(254).collect();
+                    nid.szInfo[..info.len()].copy_from_slice(&info);
+                    Shell_NotifyIconW(NIM_MODIFY, &nid);
                 }
                 return 0;
             }
@@ -534,6 +575,59 @@ pub fn is_window_active(window: &Window) -> bool {
 }
 
 pub fn set_accessory_mode(_accessory: bool) {}
+
+pub fn is_accessibility_trusted() -> bool {
+    true
+}
+
+pub fn prompt_accessibility_permission() {}
+
+pub fn open_accessibility_settings() {}
+
+pub fn capture_selected_text() -> Result<String, CaptureError> {
+    let mut clipboard = arboard::Clipboard::new().map_err(|_| CaptureError::Unavailable)?;
+    unsafe {
+        for _ in 0..40 {
+            let any_held = [VK_MENU, VK_SHIFT, VK_CONTROL, VK_LWIN, VK_RWIN]
+                .into_iter()
+                .any(|vk| (GetAsyncKeyState(i32::from(vk)) as u16 & 0x8000) != 0);
+            if !any_held {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        capture_selection_with(
+            &mut clipboard,
+            || u64::from(GetClipboardSequenceNumber()),
+            || {
+                let key = |vk: u16, flags: u32| INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 {
+                        ki: KEYBDINPUT {
+                            wVk: vk,
+                            wScan: 0,
+                            dwFlags: flags,
+                            time: 0,
+                            dwExtraInfo: 0,
+                        },
+                    },
+                };
+                let inputs = [
+                    key(VK_CONTROL, 0),
+                    key(VK_INSERT, 0),
+                    key(VK_INSERT, KEYEVENTF_KEYUP),
+                    key(VK_CONTROL, KEYEVENTF_KEYUP),
+                ];
+                SendInput(
+                    inputs.len() as u32,
+                    inputs.as_ptr(),
+                    std::mem::size_of::<INPUT>() as i32,
+                );
+            },
+            || std::thread::sleep(Duration::from_millis(10)),
+        )
+    }
+}
 
 pub fn system_locale() -> Option<String> {
     let mut buf = [0u16; 85];
