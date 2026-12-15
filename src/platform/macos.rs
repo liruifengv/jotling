@@ -1,3 +1,4 @@
+use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use gpui_kit::Window;
@@ -5,14 +6,15 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSColor, NSEventModifierFlags,
-    NSFloatingWindowLevel, NSImage, NSMenu, NSMenuItem, NSNormalWindowLevel, NSStatusBar,
-    NSStatusItem, NSView, NSWindow, NSWindowCollectionBehavior,
+    NSApplication, NSApplicationActivationOptions, NSApplicationActivationPolicy, NSColor,
+    NSEventModifierFlags, NSFloatingWindowLevel, NSImage, NSMenu, NSMenuItem, NSNormalWindowLevel,
+    NSRunningApplication, NSStatusBar, NSStatusItem, NSView, NSWindow, NSWindowCollectionBehavior,
+    NSWorkspace,
 };
 use objc2_foundation::{NSSize, NSString};
 use raw_window_handle::RawWindowHandle;
 
-use super::{MenuCommand, update_menu_label};
+use super::{FocusHandback, MenuCommand, update_menu_label};
 use crate::i18n::{Language, tr};
 
 define_class!(
@@ -249,6 +251,9 @@ pub fn set_always_on_top(window: &Window, always_on_top: bool) {
     }
 }
 
+static FOCUS_HANDBACK: Mutex<FocusHandback<Retained<NSRunningApplication>>> =
+    Mutex::new(FocusHandback::new());
+
 pub fn set_window_shown(window: &Window, shown: bool) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
@@ -258,12 +263,27 @@ pub fn set_window_shown(window: &Window, shown: bool) {
     };
     if shown {
         let app = NSApplication::sharedApplication(mtm);
+        let already_active = app.isActive();
+        let frontmost = if already_active {
+            None
+        } else {
+            NSWorkspace::sharedWorkspace().frontmostApplication()
+        };
+        FOCUS_HANDBACK
+            .lock()
+            .unwrap()
+            .on_show(already_active, frontmost);
         #[allow(deprecated)]
         app.activateIgnoringOtherApps(true);
         ns_win.makeKeyAndOrderFront(None);
         ns_win.orderFrontRegardless();
     } else {
         ns_win.orderOut(None);
+        if let Some(prev) = FOCUS_HANDBACK.lock().unwrap().on_hide()
+            && !prev.isTerminated()
+        {
+            prev.activateWithOptions(NSApplicationActivationOptions(0));
+        }
     }
 }
 

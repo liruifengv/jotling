@@ -193,6 +193,32 @@ pub fn read_clipboard_image_png() -> Result<Option<Vec<u8>>> {
     Ok(Some(buf.into_inner()))
 }
 
+pub struct FocusHandback<T> {
+    previous: Option<T>,
+}
+
+impl<T> FocusHandback<T> {
+    pub const fn new() -> Self {
+        Self { previous: None }
+    }
+
+    pub fn on_show(&mut self, window_already_active: bool, frontmost: Option<T>) {
+        if !window_already_active && let Some(app) = frontmost {
+            self.previous = Some(app);
+        }
+    }
+
+    pub fn on_hide(&mut self) -> Option<T> {
+        self.previous.take()
+    }
+}
+
+impl<T> Default for FocusHandback<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HotkeyTrigger {
     Toggle,
