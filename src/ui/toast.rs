@@ -9,7 +9,7 @@ use gpui_kit::{
     point, px, size,
 };
 
-use crate::platform::cursor_display_id;
+use crate::platform::{configure_notes_window, cursor_display_id};
 use crate::store::AppearancePref;
 use crate::ui::theme::{Palette, icon};
 use crate::ui::window::apply_appearance;
@@ -220,10 +220,11 @@ pub fn show_toast(
         is_resizable: false,
         is_minimizable: false,
         display_id,
-        window_background: WindowBackgroundAppearance::Blurred,
+        window_background: WindowBackgroundAppearance::Transparent,
         ..Default::default()
     };
     if let Ok(handle) = cx.open_window(options, |window, cx| {
+        configure_notes_window(window, true);
         apply_appearance(appearance, window, cx);
         cx.new(|cx| ToastView::new(kind, message, display_id, appearance, window, cx))
     }) {
