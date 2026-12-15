@@ -21,14 +21,14 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CREATESTRUCTW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW,
     DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
     GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowLongPtrW, HICON, HWND_MESSAGE,
-    ICONINFO, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PostMessageW,
+    ICONINFO, IsWindow, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PostMessageW,
     PostQuitMessage, RegisterClassW, SW_HIDE, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, TPM_RETURNCMD,
     TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP, WM_CLOSE, WM_COMMAND, WM_CREATE,
     WM_DESTROY, WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_NCCREATE, WM_RBUTTONUP, WNDCLASSW,
 };
 
-use super::{MenuCommand, update_menu_label};
+use super::{FocusHandback, MenuCommand, update_menu_label};
 use crate::i18n::{Language, tr};
 
 const WM_TRAYICON: u32 = WM_APP + 1;
@@ -494,16 +494,34 @@ pub fn set_always_on_top(window: &Window, always_on_top: bool) {
     }
 }
 
+static FOCUS_HANDBACK: Mutex<FocusHandback<usize>> = Mutex::new(FocusHandback::new());
+
 pub fn set_window_shown(window: &Window, shown: bool) {
     let Some(hwnd) = hwnd(window) else {
         return;
     };
     unsafe {
         if shown {
+            let foreground = GetForegroundWindow();
+            let already_active = foreground == hwnd;
+            let frontmost = if already_active || foreground.is_null() {
+                None
+            } else {
+                Some(foreground as usize)
+            };
+            FOCUS_HANDBACK
+                .lock()
+                .unwrap()
+                .on_show(already_active, frontmost);
             ShowWindow(hwnd, SW_SHOW);
             SetForegroundWindow(hwnd);
         } else {
             ShowWindow(hwnd, SW_HIDE);
+            if let Some(prev) = FOCUS_HANDBACK.lock().unwrap().on_hide()
+                && IsWindow(prev as HWND) != 0
+            {
+                SetForegroundWindow(prev as HWND);
+            }
         }
     }
 }

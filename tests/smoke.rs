@@ -6,7 +6,7 @@ use gpui_kit::{
 };
 use jotling::actions::register_keybindings;
 use jotling::i18n::{Language, LanguagePref, tr};
-use jotling::platform::{format_hotkey_display, parse_hotkey};
+use jotling::platform::{FocusHandback, format_hotkey_display, parse_hotkey};
 use jotling::store::{NoteStore, Settings, extract_doc_info};
 use jotling::ui::NotesWindow;
 use jotling::ui::command_palette::{ActionContext, build_actions, filter_actions};
@@ -1173,4 +1173,23 @@ fn hotkey_parser_and_doc_info_edge_cases() {
     assert_eq!(formatted.title, "Hello World");
     assert!(formatted.snippet.contains("first"));
     assert!(!Path::new("/tmp").is_file());
+}
+
+#[test]
+fn focus_handback_restores_previous_app_once_and_ignores_reshow_while_active() {
+    let mut handback = FocusHandback::new();
+    assert_eq!(handback.on_hide(), None);
+
+    handback.on_show(false, Some("editor"));
+    handback.on_show(true, Some("jotling"));
+    handback.on_show(true, None);
+    assert_eq!(handback.on_hide(), Some("editor"));
+    assert_eq!(handback.on_hide(), None);
+
+    handback.on_show(false, None);
+    assert_eq!(handback.on_hide(), None);
+
+    handback.on_show(false, Some("browser"));
+    handback.on_show(false, Some("terminal"));
+    assert_eq!(handback.on_hide(), Some("terminal"));
 }
